@@ -1,0 +1,98 @@
+{
+  "name": "subtitle-copilot",
+  "productName": "Subtitle Copilot",
+  "version": "0.1.0",
+  "description": "Copiloto de reuniones para Windows: subtítulos en vivo (ES/EN) con Whisper local en GPU, sugerencias de respuesta y resúmenes con memoria entre sesiones (Google Gemini o IA local).",
+  "author": "BrandonRP02",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BrandonRP02/subtitle-meeting-brand.git"
+  },
+  "homepage": "https://github.com/BrandonRP02/subtitle-meeting-brand#readme",
+  "keywords": [
+    "electron",
+    "whisper",
+    "gemini",
+    "ollama",
+    "transcription",
+    "subtitles",
+    "meeting-assistant",
+    "windows"
+  ],
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "setup": "node scripts/setup.mjs",
+    "typecheck": "tsc --noEmit",
+    "dist": "node build.mjs --prod && electron-builder --win && node scripts/after-dist.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "png-to-ico": "^3.0.2",
+    "sharp": "^0.35.5",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "ollama": "^0.6.4"
+  },
+  "build": {
+    "appId": "com.local.subtitlecopilot",
+    "productName": "Subtitle Copilot",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/**/*.map",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/whisper",
+        "to": "resources/whisper"
+      },
+      {
+        "from": "resources/models",
+        "to": "resources/models",
+        "filter": [
+          "ggml-large-v3-turbo-q5_0.bin",
+          "ggml-silero-v5.1.2.bin"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "shortcutName": "Subtitle Copilot",
+      "differentialPackage": false
+    },
+    "compression": "normal",
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en-US"
+    ]
+  }
+}

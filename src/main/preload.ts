@@ -1,0 +1,27 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+// Puente mínimo entre la interfaz y el proceso principal: solo estos canales, nada más.
+const INVOKE = new Set([
+  'settings:get', 'settings:set', 'engine:status', 'session:start', 'session:stop', 'audio:segment',
+  'meetings:list', 'meetings:get', 'meetings:delete', 'meetings:summarize', 'meetings:summarizing', 'clipboard:copy',
+  'ai:setKey', 'ai:openKeyPage', 'meeting:topic',
+  'win:state', 'win:minimize', 'win:maximize', 'win:bounds', 'win:setBounds', 'win:close', 'win:mini', 'win:pin', 'backdrop:get',
+]);
+const EVENTS = new Set([
+  'caption', 'suggestions', 'error', 'notice', 'settings', 'mini', 'pin', 'bounds', 'backdrop', 'brief', 'summary-status',
+]);
+
+const api = {
+  invoke: (channel: string, ...args: unknown[]) => {
+    if (!INVOKE.has(channel)) return Promise.reject(new Error(`Canal no permitido: ${channel}`));
+    return ipcRenderer.invoke(channel, ...args);
+  },
+  on: (channel: string, cb: (payload: any) => void) => {
+    if (!EVENTS.has(channel)) throw new Error(`Evento no permitido: ${channel}`);
+    const h = (_: unknown, p: unknown) => cb(p);
+    ipcRenderer.on(channel, h);
+    return () => ipcRenderer.removeListener(channel, h);
+  },
+};
+contextBridge.exposeInMainWorld('api', api);
+export type Api = typeof api;

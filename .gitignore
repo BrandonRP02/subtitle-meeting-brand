@@ -1,0 +1,21 @@
+# Dependencias y compilados
+node_modules/
+dist/
+release/
+Instalador/
+
+# Binarios y modelos grandes (se descargan con `npm run setup`)
+resources/whisper/
+resources/models/
+
+# Secretos: la clave de la API NUNCA se sube (usa .env.example como plantilla)
+.env
+.env.*
+!.env.example
+
+# Editor / sistema
+.vscode/
+.idea/
+*.log
+Thumbs.db
+.DS_Store
