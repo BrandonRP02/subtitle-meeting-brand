@@ -1,6 +1,8 @@
 # Cambios
 
-## Sin publicar
+## v0.2.1
+
+**Descarga:** `Subtitle-Copilot-Setup-0.2.1.exe`. Si ya tienes la v0.2.0 instalada, la app te ofrece la actualización sola (descarga solo los cambios).
 
 - **Corregido:** el reloj de grabación («00:00») se veía en la barra de título sin reunión en curso, y la barra de descarga del motor de voz y la fila de participantes podían quedar visibles vacías: el estilo de esos elementos anulaba el atributo `hidden`.
 - README con capturas nuevas: participantes, traducción, preguntar a tus reuniones, exportar, calendario, primer arranque y privacidad.
