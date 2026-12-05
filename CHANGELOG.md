@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.3.0
+
+**Download:** `Subtitle-Copilot-Setup-0.3.0.exe`. If you already have v0.2.x installed, the app offers the update on its own. After updating, the interface is in English: to keep it in Spanish, choose *Español* under *Settings › Interface language*.
 
 - **English or Spanish interface:** the app is now in English by default; pick Spanish under *Settings › Interface language*. Summaries, the live meeting brief, answers to *Ask*, exported documents (Markdown, PDF, email, Notion) and notifications follow the chosen language. Reply suggestions still use the other person's language. Switching languages takes effect right away, even mid-meeting.
 - Meetings saved with the Spanish brief format keep working (topic and glossary are read in both languages).
