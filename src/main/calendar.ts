@@ -3,6 +3,7 @@
 // reuniones anteriores del mismo tema.
 import { net } from 'electron';
 import { parseIcs, type CalEvent } from './ics';
+import { T } from '../i18n';
 
 export class CalendarService {
   private events: CalEvent[] = [];
@@ -37,19 +38,19 @@ export class CalendarService {
     if (!raw) { this.events = []; this.onEvents([]); return (this.lastError = ''); }
     // los enlaces webcal:// son https://
     const url = raw.replace(/^webcal:\/\//i, 'https://');
-    if (!/^https:\/\//i.test(url)) return (this.lastError = 'El enlace del calendario debe empezar por https:// o webcal://');
+    if (!/^https:\/\//i.test(url)) return (this.lastError = T('The calendar link must start with https:// or webcal://'));
     try {
       const r = await net.fetch(url, { signal: AbortSignal.timeout(15000) });
-      if (!r.ok) return (this.lastError = `El calendario respondió ${r.status}. Revisa el enlace.`);
+      if (!r.ok) return (this.lastError = T('The calendar responded {status}. Check the link.', { status: r.status }));
       const text = await r.text();
-      if (!/BEGIN:VCALENDAR/i.test(text)) return (this.lastError = 'El enlace no es un calendario iCal (.ics).');
+      if (!/BEGIN:VCALENDAR/i.test(text)) return (this.lastError = T('The link is not an iCal calendar (.ics).'));
       const now = Date.now();
       this.events = parseIcs(text, now - 12 * 3600000, now + 36 * 3600000);
       this.onEvents(this.events);
       this.checkSoon();
       return (this.lastError = '');
     } catch {
-      return (this.lastError = 'No se pudo descargar el calendario (¿sin internet?).');
+      return (this.lastError = T('Could not download the calendar (no internet?).'));
     }
   }
 

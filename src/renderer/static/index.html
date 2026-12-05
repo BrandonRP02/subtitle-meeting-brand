@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
@@ -7,20 +7,21 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- La interfaz se escribe en inglés; i18n-dom.ts la traduce al español si se elige en Ajustes -->
   <div class="app" id="app">
     <div class="backdrop" id="backdrop"></div>
     <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
     <!-- Barra de título propia (arrastrable) -->
     <div class="titlebar">
-      <div class="tb-brand"><img src="logo.svg" alt="" /><span>Subtitle Copilot</span></div>
+      <div class="tb-brand"><img src="logo.svg" alt="" /><span translate="no">Subtitle Copilot</span></div>
       <div class="tb-live" id="tb-live" hidden><span class="rec"></span><span id="tb-timer">00:00</span></div>
       <button class="tb-update" id="tb-update" hidden></button>
       <div class="tb-btns">
-        <button id="b-pin" title="Mantener siempre visible"><svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></button>
-        <button id="b-mini" title="Modo mini (Ctrl+Shift+M)"><svg viewBox="0 0 24 24" id="i-mini"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>
-        <button id="b-min" title="Minimizar"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-        <button id="b-max" title="Maximizar"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></button>
-        <button id="b-close" class="close" title="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <button id="b-pin" title="Keep on top"><svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></button>
+        <button id="b-mini" title="Mini mode (Ctrl+Shift+M)"><svg viewBox="0 0 24 24" id="i-mini"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>
+        <button id="b-min" title="Minimize"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <button id="b-max" title="Maximize"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></button>
+        <button id="b-close" class="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
     </div>
 
@@ -28,18 +29,18 @@
       <aside>
         <nav>
           <button data-tab="live" class="active">
-            <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>En vivo
+            <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Live
           </button>
           <button data-tab="meetings">
-            <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/></svg>Reuniones
+            <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/></svg>Meetings
           </button>
           <button data-tab="settings">
-            <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg>Ajustes
+            <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg>Settings
           </button>
         </nav>
 
         <div class="engine-box glass">
-          <h4>Motores</h4>
+          <h4>Engines</h4>
           <div id="engine"></div>
           <div id="usage" class="usage" hidden><div class="usage-txt"></div><div class="usage-bar"><i></i></div></div>
         </div>
@@ -50,41 +51,41 @@
         <section id="tab-live" class="tab active">
           <header class="hero">
             <div class="hero-text">
-              <h1>Reunión en vivo</h1>
-              <p id="state" class="muted">Lista para escuchar. Pulsa iniciar y habla o reproduce una llamada.</p>
+              <h1>Live meeting</h1>
+              <p id="state" class="muted">Ready to listen. Press start and speak or play a call.</p>
               <input id="topic" class="topic" maxlength="300" spellcheck="false"
-                placeholder="Tema de la reunión (opcional): p. ej. Antigravity, programar con agentes de IA" />
+                placeholder="Meeting topic (optional): e.g. Antigravity, programming with AI agents" />
               <div id="brief-line" class="brief-line" hidden></div>
               <div id="cal-line" class="cal-line" hidden></div>
             </div>
             <div class="hero-right">
               <div class="eq" id="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
               <div class="timer" id="timer" hidden>00:00</div>
-              <button id="toggle" class="cta"><span class="dot"></span><span id="toggle-text">Iniciar reunión</span></button>
+              <button id="toggle" class="cta"><span class="dot"></span><span id="toggle-text">Start meeting</span></button>
             </div>
           </header>
 
-          <div id="setup" class="setup" hidden><div class="setup-txt"></div><div class="setup-bar"><i></i></div><button class="ghost" id="setup-retry" hidden>Reintentar</button></div>
+          <div id="setup" class="setup" hidden><div class="setup-txt"></div><div class="setup-bar"><i></i></div><button class="ghost" id="setup-retry" hidden>Retry</button></div>
           <div id="error" class="error" hidden></div>
           <div id="people" class="people" hidden></div>
 
           <div class="live-grid">
             <section class="card glass">
-              <div class="card-head"><h2>Subtítulos en vivo</h2><span class="chip" id="lang-chip">ES · EN</span></div>
+              <div class="card-head"><h2>Live captions</h2><span class="chip" id="lang-chip" translate="no">ES · EN</span></div>
               <div id="captions" class="captions">
                 <div class="empty">
                   <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/></svg>
-                  <p>Los subtítulos aparecerán aquí</p>
+                  <p>Captions will appear here</p>
                 </div>
               </div>
             </section>
 
             <section class="card glass accent">
-              <div class="card-head"><h2>Sugerencias de respuesta</h2><span class="kbd" title="Copiar la sugerencia 1 o 2 desde cualquier app (también Ctrl+1 / Ctrl+2 dentro de esta ventana)">Ctrl+Alt+1 · 2</span><span class="chip hot" id="ai-chip">IA</span></div>
+              <div class="card-head"><h2>Reply suggestions</h2><span class="kbd" title="Copy suggestion 1 or 2 from any app (also Ctrl+1 / Ctrl+2 inside this window)">Ctrl+Alt+1 · 2</span><span class="chip hot" id="ai-chip">AI</span></div>
               <div id="suggestions" class="suggestions">
                 <div class="empty">
                   <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>
-                  <p>Cuando la otra persona hable, te sugeriré qué responder</p>
+                  <p>When the other person speaks, I'll suggest what to reply</p>
                 </div>
               </div>
             </section>
@@ -93,163 +94,171 @@
 
         <!-- ============ REUNIONES ============ -->
         <section id="tab-meetings" class="tab">
-          <header class="hero"><div><h1>Reuniones</h1><p class="muted">Transcripciones, resúmenes y tareas guardadas en tu PC.</p></div>
+          <header class="hero"><div><h1>Meetings</h1><p class="muted">Transcripts, summaries and tasks saved on your PC.</p></div>
             <form id="search-form" class="search">
-              <input id="search-q" maxlength="300" spellcheck="false" placeholder="Busca o pregunta: ¿qué le prometí a Juan sobre el presupuesto?" />
-              <button type="submit" class="ghost" id="search-btn">Buscar</button>
-              <button type="button" class="ghost hot" id="ask-btn">✨ Preguntar</button>
+              <input id="search-q" maxlength="300" spellcheck="false" placeholder="Search or ask: what did I promise Juan about the budget?" />
+              <button type="submit" class="ghost" id="search-btn">Search</button>
+              <button type="button" class="ghost hot" id="ask-btn">✨ Ask</button>
             </form>
           </header>
           <div class="meetings-grid">
             <div id="meeting-list" class="card glass scrolls list"></div>
-            <div id="meeting-detail" class="card glass scrolls"><div class="empty"><p>Selecciona una reunión</p></div></div>
+            <div id="meeting-detail" class="card glass scrolls"><div class="empty"><p>Select a meeting</p></div></div>
           </div>
         </section>
 
         <!-- ============ AJUSTES ============ -->
         <section id="tab-settings" class="tab">
-          <header class="hero"><div><h1>Ajustes</h1><p class="muted" id="settings-sub"></p></div></header>
+          <header class="hero"><div><h1>Settings</h1><p class="muted" id="settings-sub"></p></div></header>
           <form id="settings-form" class="card glass scrolls form">
+            <div class="grid2">
+              <label>Interface language <small>(also summaries and exported documents)</small>
+                <select name="uiLang" translate="no">
+                  <option value="en">English</option>
+                  <option value="es">Español</option>
+                </select>
+              </label>
+            </div>
             <fieldset class="ai-box">
-              <legend>Inteligencia artificial <small>(sugerencias y resúmenes)</small></legend>
+              <legend>Artificial intelligence <small>(suggestions and summaries)</small></legend>
               <div class="grid2">
-                <label>Proveedor
+                <label>Provider
                   <select name="llmProvider">
-                    <option value="gemini">Google Gemini (API gratuita)</option>
-                    <option value="ollama">Local en tu PC (Ollama)</option>
+                    <option value="gemini">Google Gemini (free API)</option>
+                    <option value="ollama">On your PC (Ollama)</option>
                   </select>
                 </label>
-                <label data-ai="gemini">Modelo de Gemini
+                <label data-ai="gemini">Gemini model
                   <select name="geminiModel">
-                    <option value="gemini-3.5-flash-lite">3.5 Flash-Lite · el más rápido, ~0.7 s (recomendado)</option>
-                    <option value="gemini-3.1-flash-lite">3.1 Flash-Lite · alternativa, ~1-2 s</option>
-                    <option value="gemini-3.6-flash">3.6 Flash · más inteligente, más lento y a veces saturado</option>
+                    <option value="gemini-3.5-flash-lite">3.5 Flash-Lite · fastest, ~0.7 s (recommended)</option>
+                    <option value="gemini-3.1-flash-lite">3.1 Flash-Lite · alternative, ~1-2 s</option>
+                    <option value="gemini-3.6-flash">3.6 Flash · smarter, slower and sometimes overloaded</option>
                   </select>
                 </label>
               </div>
               <div data-ai="gemini" class="ai-gemini">
-                <label>Clave de API de Gemini
+                <label>Gemini API key
                   <div class="key-row">
-                    <input id="gemini-key" type="password" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu clave" />
-                    <button type="button" class="ghost" id="key-save">Guardar clave</button>
-                    <button type="button" class="ghost danger" id="key-clear">Quitar</button>
+                    <input id="gemini-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key here" />
+                    <button type="button" class="ghost" id="key-save">Save key</button>
+                    <button type="button" class="ghost danger" id="key-clear">Remove</button>
                   </div>
                 </label>
                 <p id="key-state" class="key-state muted"></p>
                 <p class="hint-box">
-                  ¿No tienes clave? <a href="#" id="key-get">Créala gratis en Google AI Studio</a>: inicia sesión con tu cuenta de Google,
-                  pulsa «Create API key» y pégala aquí. Se guarda cifrada en tu PC.<br />
-                  <b>Privacidad:</b> en el plan gratuito, Google puede usar lo que se envía (el texto de la reunión) para mejorar sus productos,
-                  y puede revisarlo personal humano. La voz se transcribe siempre en tu PC: a Google solo llega texto.
+                  No key yet? <a href="#" id="key-get">Create one for free in Google AI Studio</a>: sign in with your Google account,
+                  press «Create API key» and paste it here. It is stored encrypted on your PC.<br />
+                  <b>Privacy:</b> on the free tier, Google may use what is sent (the meeting text) to improve its products,
+                  and human reviewers may read it. Audio is always transcribed on your PC: only text reaches Google.
                 </p>
-                <label class="switch"><input type="checkbox" name="localFallback" /><span></span>Si Gemini falla o se agota la cuota gratuita, usar la IA local (Ollama)</label>
+                <label class="switch"><input type="checkbox" name="localFallback" /><span></span>If Gemini fails or the free quota runs out, use the local AI (Ollama)</label>
               </div>
             </fieldset>
             <fieldset>
-              <legend>Participantes y traducción</legend>
+              <legend>Participants and translation</legend>
               <div class="grid2">
-                <label>Traducir en vivo lo que dice la otra parte
+                <label>Translate what the other side says, live
                   <select name="translateTo">
-                    <option value="off">No traducir</option>
-                    <option value="es">Al español</option>
-                    <option value="en">Al inglés</option>
+                    <option value="off">Don't translate</option>
+                    <option value="es">To Spanish</option>
+                    <option value="en">To English</option>
                   </select>
                 </label>
               </div>
-              <label class="switch"><input type="checkbox" name="diarization" /><span></span>Distinguir a cada participante por su voz (Persona 1, Persona 2… puedes ponerles nombre)</label>
-              <p class="hint-box">La traducción usa la IA (una petición por cada grupo de frases). La identificación por voz es local y aproximada: distingue bien voces distintas, pero puede confundir dos muy parecidas.</p>
+              <label class="switch"><input type="checkbox" name="diarization" /><span></span>Tell each participant apart by their voice (Person 1, Person 2… you can name them)</label>
+              <p class="hint-box">Translation uses the AI (one request per group of sentences). Voice identification is local and approximate: it separates different voices well, but may mix up two very similar ones.</p>
             </fieldset>
             <fieldset data-ai="gemini">
-              <legend>Privacidad y cuota de Gemini</legend>
-              <label class="switch"><input type="checkbox" name="redactPII" /><span></span>Ocultar a Google correos, teléfonos y números largos (cuentas, tarjetas, documentos)</label>
-              <label class="switch"><input type="checkbox" name="redactNames" /><span></span>Ocultar también los nombres de los participantes</label>
+              <legend>Gemini privacy and quota</legend>
+              <label class="switch"><input type="checkbox" name="redactPII" /><span></span>Hide emails, phone numbers and long numbers (accounts, cards, IDs) from Google</label>
+              <label class="switch"><input type="checkbox" name="redactNames" /><span></span>Also hide participant names</label>
               <div class="grid2">
-                <label>Palabras que nunca se envían <small>(separadas por comas)</small>
-                  <input name="redactTerms" placeholder="Ej: Cliente Acme, Proyecto Fénix" />
+                <label>Words that are never sent <small>(comma-separated)</small>
+                  <input name="redactTerms" placeholder="E.g. Acme Client, Project Phoenix" />
                 </label>
-                <label>Peticiones diarias de tu plan <small>(para el contador)</small>
+                <label>Daily requests on your plan <small>(for the counter)</small>
                   <input name="geminiDailyLimit" type="number" min="1" max="100000" />
                 </label>
               </div>
-              <p class="hint-box">Los datos ocultos se cambian por marcadores (p. ej. <code>[EMAIL_1]</code>) antes de salir de tu PC, y en las respuestas se vuelven a poner los reales. Consulta el límite de tu plan en Google AI Studio.</p>
+              <p class="hint-box">Hidden data is swapped for placeholders (e.g. <code translate="no">[EMAIL_1]</code>) before it leaves your PC, and the real data is put back in the replies. Check your plan's limit in Google AI Studio.</p>
             </fieldset>
             <fieldset>
-              <legend>Calendario</legend>
-              <label>Enlace privado del calendario <small>(iCal / .ics)</small>
+              <legend>Calendar</legend>
+              <label>Private calendar link <small translate="no">(iCal / .ics)</small>
                 <div class="key-row">
-                  <input id="cal-url" type="password" autocomplete="off" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/private-…/basic.ics" />
-                  <button type="button" class="ghost" id="cal-save">Guardar</button>
-                  <button type="button" class="ghost danger" id="cal-clear">Quitar</button>
+                  <input id="cal-url" type="password" autocomplete="off" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/private-…/basic.ics" translate="no" />
+                  <button type="button" class="ghost" id="cal-save">Save</button>
+                  <button type="button" class="ghost danger" id="cal-clear">Remove</button>
                 </div>
               </label>
               <p id="cal-state" class="key-state muted"></p>
               <div class="grid2">
-                <label class="switch"><input type="checkbox" name="calendarNotify" /><span></span>Avisarme antes de cada reunión</label>
-                <label>Minutos de antelación<input name="calendarLeadMin" type="number" min="1" max="60" /></label>
+                <label class="switch"><input type="checkbox" name="calendarNotify" /><span></span>Notify me before each meeting</label>
+                <label>Minutes before<input name="calendarLeadMin" type="number" min="1" max="60" /></label>
               </div>
-              <p class="hint-box"><b>Google Calendar:</b> Configuración › tu calendario › «Dirección secreta en formato iCal». <b>Outlook:</b> Configuración › Calendario › Calendarios compartidos › Publicar un calendario › enlace ICS.
-                El enlace se guarda cifrado; el tema y los asistentes de la reunión se rellenan solos.</p>
+              <p class="hint-box"><b translate="no">Google Calendar:</b> Settings › your calendar › «Secret address in iCal format». <b translate="no">Outlook:</b> Settings › Calendar › Shared calendars › Publish a calendar › ICS link.
+                The link is stored encrypted; the meeting topic and attendees fill in on their own.</p>
             </fieldset>
             <fieldset>
-              <legend>Exportar a Notion</legend>
-              <label>Token de tu integración de Notion
+              <legend>Export to Notion</legend>
+              <label>Your Notion integration token
                 <div class="key-row">
-                  <input id="notion-token" type="password" autocomplete="off" spellcheck="false" placeholder="ntn_…" />
-                  <button type="button" class="ghost" id="notion-save">Guardar</button>
-                  <button type="button" class="ghost danger" id="notion-clear">Quitar</button>
+                  <input id="notion-token" type="password" autocomplete="off" spellcheck="false" placeholder="ntn_…" translate="no" />
+                  <button type="button" class="ghost" id="notion-save">Save</button>
+                  <button type="button" class="ghost danger" id="notion-clear">Remove</button>
                 </div>
               </label>
               <p id="notion-state" class="key-state muted"></p>
-              <label>Página donde guardar las reuniones <small>(enlace de la página)</small>
-                <input name="notionParent" placeholder="https://www.notion.so/Reuniones-…" />
+              <label>Page to save meetings to <small>(page link)</small>
+                <input name="notionParent" placeholder="https://www.notion.so/Meetings-…" />
               </label>
-              <p class="hint-box">Crea una integración en notion.so/my-integrations, copia su token y comparte la página con ella (… › Conexiones). Markdown, PDF y correo funcionan sin configurar nada.</p>
+              <p class="hint-box">Create an integration at notion.so/my-integrations, copy its token and share the page with it (… › Connections). Markdown, PDF and email work with no setup.</p>
             </fieldset>
             <div class="grid2">
-              <label>Idioma de la otra persona
+              <label>Other person's language
                 <select name="language">
-                  <option value="auto">Automático (ES/EN)</option>
-                  <option value="es">Español</option>
-                  <option value="en">Inglés</option>
+                  <option value="auto">Automatic (ES/EN)</option>
+                  <option value="es">Spanish</option>
+                  <option value="en">English</option>
                 </select>
               </label>
-              <label>Idioma de mi voz
+              <label>My voice's language
                 <select name="myLanguage">
-                  <option value="auto">Automático (ES/EN)</option>
-                  <option value="es">Español</option>
-                  <option value="en">Inglés</option>
+                  <option value="auto">Automatic (ES/EN)</option>
+                  <option value="es">Spanish</option>
+                  <option value="en">English</option>
                 </select>
               </label>
-              <label>Hilos de CPU para Whisper
+              <label>CPU threads for Whisper
                 <input name="whisperThreads" type="number" min="1" max="32" />
               </label>
-              <label>Modelo Whisper <small>(archivo en resources/models)</small>
+              <label>Whisper model <small>(file in resources/models)</small>
                 <input name="whisperModel" />
               </label>
-              <label>Modelo de IA local <small>(Ollama)</small>
+              <label>Local AI model <small translate="no">(Ollama)</small>
                 <input name="llmModel" />
               </label>
             </div>
-            <label>URL de Ollama <small>(IA local)</small>
+            <label>Ollama URL <small>(local AI)</small>
               <input name="ollamaUrl" />
             </label>
-            <label>Contexto sobre ti <small>(rol, tono, tema de la reunión)</small>
-              <textarea name="userContext" rows="3" placeholder="Ej: Soy desarrollador backend en una startup; hablo de forma cordial y profesional."></textarea>
+            <label>About you <small>(role, tone, meeting topic)</small>
+              <textarea name="userContext" rows="3" placeholder="E.g. I'm a backend developer at a startup; I speak in a friendly, professional way."></textarea>
             </label>
-            <label class="range">Transparencia del cristal
-              <div class="range-row"><span class="muted">Más transparente</span><input type="range" name="glassOpacity" min="0" max="100" step="1" /><span class="muted">Más opaco</span></div>
+            <label class="range">Glass transparency
+              <div class="range-row"><span class="muted">More transparent</span><input type="range" name="glassOpacity" min="0" max="100" step="1" /><span class="muted">More opaque</span></div>
             </label>
             <div class="switches">
-              <label class="switch"><input type="checkbox" name="suggestionsEnabled" /><span></span>Sugerencias de respuesta</label>
-              <label class="switch"><input type="checkbox" name="micEnabled" /><span></span>Transcribir también mi micrófono</label>
-              <label class="switch"><input type="checkbox" name="overlayEnabled" /><span></span>Subtítulos flotantes sobre otras ventanas</label>
-              <label class="switch"><input type="checkbox" name="autoSummary" /><span></span>Resumir al terminar (con notas y memoria para la próxima llamada)</label>
-              <label class="switch"><input type="checkbox" name="lowPower" /><span></span>Modo ahorro (sin fondo desenfocado ni subtítulos provisionales)</label>
-              <label class="switch"><input type="checkbox" name="hideOverlayFromCapture" /><span></span>Ocultar overlay y modo mini al compartir pantalla</label>
-              <label class="switch"><input type="checkbox" name="pauseOnFullscreen" /><span></span>Con un juego o app a pantalla completa, pausar el fondo de cristal y los subtítulos provisionales</label>
-              <label class="switch"><input type="checkbox" name="autoUpdate" /><span></span>Buscar actualizaciones automáticamente</label>
+              <label class="switch"><input type="checkbox" name="suggestionsEnabled" /><span></span>Reply suggestions</label>
+              <label class="switch"><input type="checkbox" name="micEnabled" /><span></span>Also transcribe my microphone</label>
+              <label class="switch"><input type="checkbox" name="overlayEnabled" /><span></span>Floating captions over other windows</label>
+              <label class="switch"><input type="checkbox" name="autoSummary" /><span></span>Summarize when it ends (with notes and memory for the next call)</label>
+              <label class="switch"><input type="checkbox" name="lowPower" /><span></span>Power-saving mode (no blurred background or provisional captions)</label>
+              <label class="switch"><input type="checkbox" name="hideOverlayFromCapture" /><span></span>Hide overlay and mini mode while screen sharing</label>
+              <label class="switch"><input type="checkbox" name="pauseOnFullscreen" /><span></span>With a full-screen game or app, pause the glass background and provisional captions</label>
+              <label class="switch"><input type="checkbox" name="autoUpdate" /><span></span>Check for updates automatically</label>
             </div>
-            <div class="form-foot"><button class="cta small" type="submit">Guardar cambios</button><span id="saved" class="muted"></span></div>
+            <div class="form-foot"><button class="cta small" type="submit">Save changes</button><span id="saved" class="muted"></span></div>
           </form>
         </section>
       </main>

@@ -9,6 +9,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebStream } from 'node:stream/web';
 import type { SetupProgress } from '../shared';
+import { T } from '../i18n';
 
 export const GPU_MODEL = 'ggml-large-v3-turbo-q5_0.bin';
 export const CPU_MODEL = 'ggml-small-q5_1.bin';
@@ -53,8 +54,8 @@ function unzip(zip: string, to: string) {
   return new Promise<void>((res, rej) => {
     const ps = () => {
       const p = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -LiteralPath '${zip.replace(/'/g, "''")}' -DestinationPath '${to.replace(/'/g, "''")}' -Force`], { windowsHide: true });
-      p.on('error', () => rej(new Error('No se pudo descomprimir el motor de voz')));
-      p.on('exit', (c) => (c === 0 ? res() : rej(new Error('No se pudo descomprimir el motor de voz'))));
+      p.on('error', () => rej(new Error(T('Could not unzip the speech engine'))));
+      p.on('exit', (c) => (c === 0 ? res() : rej(new Error(T('Could not unzip the speech engine')))));
     };
     const t = spawn('tar', ['-xf', zip, '-C', to], { windowsHide: true });
     t.on('error', ps);
@@ -82,23 +83,23 @@ export async function runSetup(plan: SetupPlan, progress: (p: SetupProgress) => 
   const mb = (n: number) => Math.round(n / 1e6);
 
   if (plan.needBinary) {
-    progress({ step: 'binary', label: 'Buscando la última versión del motor de voz…' });
+    progress({ step: 'binary', label: T('Looking for the latest speech engine…') });
     const rels = (await (await fetch('https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=10', { headers: UA, signal })).json()) as { assets?: { name: string; browser_download_url: string }[] }[];
     const assets = rels.flatMap((r) => r.assets ?? []);
     const asset = plan.gpu
       ? assets.find((a) => /^whisper-bin-win-cuda-12.*x64\.zip$/i.test(a.name)) ?? assets.find((a) => /^whisper-bin-x64\.zip$/i.test(a.name))
       : assets.find((a) => /^whisper-bin-x64\.zip$/i.test(a.name));
-    if (!asset) throw new Error('No se encontró el motor de voz para Windows en GitHub (whisper.cpp). Inténtalo más tarde.');
+    if (!asset) throw new Error(T('Speech engine for Windows not found on GitHub (whisper.cpp). Try again later.'));
     const tmp = join(base, '_tmp');
     rmSync(tmp, { recursive: true, force: true });
     mkdirSync(tmp, { recursive: true });
     const zip = join(tmp, 'whisper.zip');
     await download(asset.browser_download_url, zip, (got, total) =>
-      progress({ step: 'binary', label: `Descargando el motor de voz${plan.gpu ? ' (GPU)' : ''}… ${mb(got)} / ${mb(total)} MB`, got, total }), signal);
-    progress({ step: 'binary', label: 'Descomprimiendo el motor de voz…' });
+      progress({ step: 'binary', label: T('Downloading the speech engine{gpu}… {got} / {total} MB', { gpu: plan.gpu ? ' (GPU)' : '', got: mb(got), total: mb(total) }), got, total }), signal);
+    progress({ step: 'binary', label: T('Unzipping the speech engine…') });
     await unzip(zip, tmp);
     const exe = find(tmp, 'whisper-server.exe');
-    if (!exe) throw new Error('El paquete descargado no contiene whisper-server.exe.');
+    if (!exe) throw new Error(T('The downloaded package does not contain whisper-server.exe.'));
     // solo lo necesario (sin los ejemplos ni librerías que no se usan)
     const need = /^(whisper-server\.exe|whisper\.dll|ggml.*\.dll|cublas.*\.dll|cublasLt.*\.dll|cudart.*\.dll)$/i;
     rmSync(bin, { recursive: true, force: true });
@@ -108,11 +109,11 @@ export async function runSetup(plan: SetupPlan, progress: (p: SetupProgress) => 
   }
   if (plan.needVad) {
     await download(`https://huggingface.co/ggml-org/whisper-vad/resolve/main/${VAD_MODEL}`, join(models, VAD_MODEL), (got, total) =>
-      progress({ step: 'vad', label: `Descargando el detector de voz… ${mb(got)} / ${mb(total)} MB`, got, total }), signal);
+      progress({ step: 'vad', label: T('Downloading the voice detector… {got} / {total} MB', { got: mb(got), total: mb(total) }), got, total }), signal);
   }
   if (plan.needModel) {
     await download(`https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${plan.needModel}`, join(models, plan.needModel), (got, total) =>
-      progress({ step: 'model', label: `Descargando el modelo de voz… ${mb(got)} / ${mb(total)} MB`, got, total }), signal);
+      progress({ step: 'model', label: T('Downloading the speech model… {got} / {total} MB', { got: mb(got), total: mb(total) }), got, total }), signal);
   }
-  progress({ step: 'done', label: 'Listo: motor de voz instalado.', done: true });
+  progress({ step: 'done', label: T('Done: speech engine installed.'), done: true });
 }

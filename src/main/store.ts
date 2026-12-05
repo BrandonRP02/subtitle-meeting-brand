@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { DEFAULT_SETTINGS, type Meeting, type Settings } from '../shared';
 import { downloadDir } from './setup';
+import { T } from '../i18n';
 
 /** Recursos incluidos con la app (en desarrollo, la carpeta resources del proyecto). */
 const bundledRes = () => (app.isPackaged ? join(process.resourcesPath, 'resources') : join(app.getAppPath(), 'resources'));
@@ -93,7 +94,7 @@ export const setGeminiKey = (key: string) => setSecret('gemini', key);
 // Los ids son UUID: cualquier otra cosa se rechaza (evita que un id con "..\\" lea o borre archivos fuera de la carpeta)
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const mfile = (id: string) => {
-  if (!ID.test(id)) throw new Error('Identificador de reunión no válido');
+  if (!ID.test(id)) throw new Error(T('Invalid meeting ID'));
   return join(dataDir(), 'meetings', `${id}.json`);
 };
 export const saveMeeting = (m: Meeting) => writeFileSync(mfile(m.id), JSON.stringify(m));

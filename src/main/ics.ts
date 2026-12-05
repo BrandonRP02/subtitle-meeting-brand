@@ -1,3 +1,4 @@
+import { T } from '../i18n';
 // Lector de calendarios iCalendar (.ics): la "dirección secreta en formato iCal" de Google Calendar o el enlace
 // "Publicar calendario" (ICS) de Outlook. Sin OAuth ni cuentas: solo se lee el enlace privado que pegas en Ajustes.
 // Soporta: eventos con hora (UTC, hora local o TZID), repeticiones habituales (RRULE DAILY/WEEKLY/MONTHLY/YEARLY con
@@ -140,7 +141,7 @@ export function parseIcs(text: string, from: number, to: number): CalEvent[] {
     const dur = de ? toUtc(de) - startUtc : durProp ? isoDur(durProp.value) : 3600000;
     const info = {
       uid,
-      title: unescape(get('SUMMARY')?.value ?? '(sin título)').trim(),
+      title: unescape(get('SUMMARY')?.value ?? T('(untitled)')).trim(),
       description: get('DESCRIPTION') ? unescape(get('DESCRIPTION')!.value).trim().slice(0, 1500) : undefined,
       location: get('LOCATION') ? unescape(get('LOCATION')!.value).trim() : undefined,
       attendees: ev.filter((p) => p.name === 'ATTENDEE' || p.name === 'ORGANIZER').map((p) => {

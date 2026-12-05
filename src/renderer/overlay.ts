@@ -1,7 +1,11 @@
-import type { CaptionEvent, SuggestionsEvent, TranslationEvent } from '../shared';
+import type { CaptionEvent, Settings, SuggestionsEvent, TranslationEvent } from '../shared';
+import { cachedLang, localizeStatic } from './i18n-dom';
 
 declare global { interface Window { api: { invoke(c: string, ...a: unknown[]): Promise<any>; on(c: string, cb: (p: any) => void): () => void } } }
 const api = window.api;
+localizeStatic(cachedLang());
+void api.invoke('settings:get').then((st: Settings) => localizeStatic(st.uiLang));
+api.on('settings', (st: Settings) => localizeStatic(st.uiLang));
 const cap = document.getElementById('cap')!;
 const sug = document.getElementById('sug')!;
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));

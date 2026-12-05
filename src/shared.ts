@@ -29,6 +29,7 @@ export interface Settings {
   calendarLeadMin: number;   // cuántos minutos antes
   notionParent: string;      // página de Notion donde exportar (enlace o id)
   autoUpdate: boolean;       // buscar e instalar actualizaciones automáticamente
+  uiLang: 'en' | 'es';     // idioma de la interfaz (y de los resúmenes y documentos); inglés por defecto
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -60,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   calendarLeadMin: 5,
   notionParent: '',
   autoUpdate: true,
+  uiLang: 'en',
 };
 
 /** t: cuándo se guardó · start/end: inicio y fin de la voz (ms desde el inicio de la reunión), para detectar pausas */

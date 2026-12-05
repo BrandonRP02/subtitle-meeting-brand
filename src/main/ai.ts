@@ -6,6 +6,7 @@ import type { Settings } from '../shared';
 import { getGeminiKey } from './store';
 import type { Redactor } from './privacy';
 import { addTokens, recordGemini } from './usage';
+import { T } from '../i18n';
 
 // Las peticiones a Google salen por la pila de red de Chromium (net.fetch): mantiene la conexión abierta mucho más tiempo
 // que la de Node (que la cierra a los ~4 s), así cada sugerencia no vuelve a pagar la negociación TLS (~150-300 ms).
@@ -132,11 +133,11 @@ function geminiError(status: number, body: string): AiError {
     const d = (e?.details ?? []).find((x: any) => x.retryDelay);
     if (d) retry = parseFloat(d.retryDelay) * 1000;
   } catch { msg = body.slice(0, 200); }
-  if (status === 429) return new AiError(`Se alcanzó el límite gratuito de Gemini${retry ? ` (vuelve a estar disponible en ~${Math.ceil(retry / 1000)} s)` : ''}.`, 429, retry || 60000);
-  if (status === 400 && /api key/i.test(msg)) return new AiError('La clave de API de Gemini no es válida. Revísala en Ajustes.', 400, 0, true);
-  if (status === 403) return new AiError(`Gemini rechazó la petición (permiso): ${msg}`, 403);
-  if (status === 404) return new AiError(`El modelo de Gemini no existe o no está disponible para tu clave: ${msg}`, 404);
-  if (status >= 500) return new AiError(`Gemini no está disponible ahora (${status}).`, status, 5000);
+  if (status === 429) return new AiError(retry ? T('Gemini free-tier limit reached (available again in ~{s} s).', { s: Math.ceil(retry / 1000) }) : T('Gemini free-tier limit reached.'), 429, retry || 60000);
+  if (status === 400 && /api key/i.test(msg)) return new AiError(T('The Gemini API key is not valid. Check it in Settings.'), 400, 0, true);
+  if (status === 403) return new AiError(T('Gemini rejected the request (permission): {msg}', { msg }), 403);
+  if (status === 404) return new AiError(T('The Gemini model does not exist or is not available for your key: {msg}', { msg }), 404);
+  if (status >= 500) return new AiError(T('Gemini is not available right now ({status}).', { status }), status, 5000);
   return new AiError(`Gemini ${status}: ${msg}`, status);
 }
 
@@ -191,7 +192,7 @@ async function* gemini(s: Settings, key: string, req: GenReq, signal?: AbortSign
       buf = buf.slice(i + 1);
       if (!line.startsWith('data:')) continue;
       const j = JSON.parse(line.slice(5));
-      if (j.promptFeedback?.blockReason) throw new AiError(`Gemini bloqueó la petición (${j.promptFeedback.blockReason}).`, 400);
+      if (j.promptFeedback?.blockReason) throw new AiError(T('Gemini blocked the request ({reason}).', { reason: j.promptFeedback.blockReason }), 400);
       if (j.usageMetadata?.totalTokenCount) tokens = j.usageMetadata.totalTokenCount; // acumulado: vale el último
       const parts: { text?: string; thought?: boolean }[] = j.candidates?.[0]?.content?.parts ?? [];
       const text = parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('');
@@ -204,13 +205,13 @@ async function* gemini(s: Settings, key: string, req: GenReq, signal?: AbortSign
 /** Comprueba la clave y el modelo de Gemini sin gastar cuota de generación (consulta la ficha del modelo). */
 export async function checkGemini(s: Settings): Promise<{ ok: boolean; detail: string }> {
   const key = getGeminiKey();
-  if (!key) return { ok: false, detail: 'Falta la clave de API' };
+  if (!key) return { ok: false, detail: T('API key missing') };
   try {
     const r = await gfetch(`${GEMINI}/models/${encodeURIComponent(s.geminiModel)}`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(5000) });
     if (r.ok) return { ok: true, detail: '' };
     const e = geminiError(r.status, await r.text().catch(() => ''));
-    return { ok: false, detail: r.status === 404 ? 'Modelo no disponible' : r.status === 400 || r.status === 403 ? 'Clave no válida' : e.message };
-  } catch { return { ok: false, detail: 'Sin conexión' }; }
+    return { ok: false, detail: r.status === 404 ? T('Model not available') : r.status === 400 || r.status === 403 ? T('Invalid key') : e.message };
+  } catch { return { ok: false, detail: T('No connection') }; }
 }
 
 /** Abre (o mantiene viva) la conexión con Google sin gastar cuota de generación: así la primera sugerencia de la
@@ -248,7 +249,7 @@ async function* withTimeout(
       yield t;
     }
   } catch (e) {
-    if (timedOut && !signal?.aborted) throw new AiError(`${who} tardó demasiado en responder.`, 408, 3000);
+    if (timedOut && !signal?.aborted) throw new AiError(T('{who} took too long to respond.', { who }), 408, 3000);
     throw e;
   } finally {
     clearTimeout(timer);
@@ -259,14 +260,14 @@ async function* withTimeout(
 /** Genera texto en streaming con el proveedor configurado. Si Gemini falla antes de responder (sin clave, cuota agotada,
  *  sin internet…) y el respaldo está activado, usa la IA local de forma transparente. */
 export async function* generate(s: Settings, req: GenReq, signal?: AbortSignal): AsyncGenerator<string> {
-  if (s.llmProvider !== 'gemini') { yield* withTimeout(ollama, s, req, signal, req.kind === 'summary' ? 180000 : 30000, 'La IA local'); return; }
+  if (s.llmProvider !== 'gemini') { yield* withTimeout(ollama, s, req, signal, req.kind === 'summary' ? 180000 : 30000, T('The local AI')); return; }
 
   const fallback = async (why: string) => {
     if (req.fallback === false || !s.localFallback || !(await ollamaHasModel(s))) return false;
-    notice(`${why} Mientras tanto se usa la IA local.`);
+    notice(T('{why} Using the local AI in the meantime.', { why }));
     return true;
   };
-  const local = () => withTimeout(ollama, s, req, signal, req.kind === 'summary' || req.kind === 'ask' ? 180000 : 30000, 'La IA local');
+  const local = () => withTimeout(ollama, s, req, signal, req.kind === 'summary' || req.kind === 'ask' ? 180000 : 30000, T('The local AI'));
   const LIMIT = { summary: 60000, ask: 30000, brief: 25000, suggest: 8000, translate: 8000 } as const;
   // Privacidad: a Google se envía el texto con los datos sensibles sustituidos por marcadores; aquí se restauran
   const red = redactor;
@@ -283,12 +284,12 @@ export async function* generate(s: Settings, req: GenReq, signal?: AbortSignal):
 
   const key = getGeminiKey();
   if (!key) {
-    if (await fallback('Falta la clave de API de Gemini (Ajustes o archivo .env).')) { yield* local(); return; }
-    throw new AiError('Falta la clave de API de Gemini. Añádela en Ajustes o en el archivo .env.');
+    if (await fallback(T('Gemini API key missing (Settings or .env file).'))) { yield* local(); return; }
+    throw new AiError(T('Gemini API key missing. Add it in Settings or in the .env file.'));
   }
   if (Date.now() < blockedUntil) {
-    if (await fallback(`Límite gratuito de Gemini alcanzado (vuelve en ~${Math.ceil((blockedUntil - Date.now()) / 1000)} s).`)) { yield* local(); return; }
-    throw new AiError(`Límite gratuito de Gemini alcanzado. Vuelve a estar disponible en ~${Math.ceil((blockedUntil - Date.now()) / 1000)} s.`, 429);
+    if (await fallback(T('Gemini free-tier limit reached (back in ~{s} s).', { s: Math.ceil((blockedUntil - Date.now()) / 1000) }))) { yield* local(); return; }
+    throw new AiError(T('Gemini free-tier limit reached. Available again in ~{s} s.', { s: Math.ceil((blockedUntil - Date.now()) / 1000) }), 429);
   }
   // Plan gratuito: separa un poco las peticiones de sugerencias para no agotar el límite por minuto
   if (req.kind === 'suggest') { const wait = 1500 - (Date.now() - lastSuggest); if (wait > 0) await sleep(wait, signal); }
@@ -298,7 +299,7 @@ export async function* generate(s: Settings, req: GenReq, signal?: AbortSignal):
     for await (const t of remote(key)) { produced = true; yield t; }
   } catch (e) {
     if (signal?.aborted || (e as Error).name === 'AbortError') throw e;
-    const err = e instanceof AiError ? e : new AiError('No se pudo conectar con Gemini (¿sin internet?).', 0, 5000);
+    const err = e instanceof AiError ? e : new AiError(T('Could not connect to Gemini (no internet?).'), 0, 5000);
     if (err.status === 429 && !req.search) blockedUntil = Date.now() + err.retryAfterMs;
     // Solo se pasa a la IA local si Gemini no llegó a escribir nada (si no, se duplicaría el texto)
     if (!produced && err.fallbackOk && req.fallback !== false && (await fallback(err.message))) { yield* local(); return; }

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyGlossary, currentTurn, detectLang, partialStrings, speakerName, suggestionRead } from '../src/main/text';
+import { setLang } from '../src/i18n';
 
 test('una sugerencia solo cuenta como leída al llegar a su última palabra', () => {
   const sug = 'Sí, te la envío antes del viernes sin problema.';
@@ -44,9 +45,15 @@ test('el turno actual se corta con una pausa larga, con tu respuesta o si habla 
   assert.deepEqual(t2.texts, ['Otra pregunta distinta']);
 });
 
-test('nombres de los participantes', () => {
-  assert.equal(speakerName({ source: 'me' }, {}), 'Yo');
-  assert.equal(speakerName({ source: 'other' }, {}), 'Otra persona');
-  assert.equal(speakerName({ source: 'other', speaker: 2 }, {}), 'Persona 2');
+test('nombres de los participantes (inglés por defecto, español si se elige)', () => {
+  assert.equal(speakerName({ source: 'me' }, {}), 'Me');
+  assert.equal(speakerName({ source: 'other' }, {}), 'Other person');
+  assert.equal(speakerName({ source: 'other', speaker: 2 }, {}), 'Person 2');
   assert.equal(speakerName({ source: 'other', speaker: 2 }, { 2: 'María' }), 'María');
+  setLang('es');
+  try {
+    assert.equal(speakerName({ source: 'me' }, {}), 'Yo');
+    assert.equal(speakerName({ source: 'other' }, {}), 'Otra persona');
+    assert.equal(speakerName({ source: 'other', speaker: 2 }, {}), 'Persona 2');
+  } finally { setLang('en'); }
 });

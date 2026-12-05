@@ -1,4 +1,5 @@
 // Utilidades de texto sin dependencias de Electron (se prueban en CI con node --test).
+import { T } from '../i18n';
 
 /** Palabras normalizadas: minúsculas, sin tildes ni signos. */
 export const words = (s: string) =>
@@ -95,9 +96,9 @@ export function currentTurn(transcript: TurnSeg[]): { texts: string[]; start: nu
   return { texts, start: i + 1, speaker };
 }
 
-/** Nombre visible de quien habla: "Yo"/"Tú", el nombre que le diste o "Persona N". */
-export function speakerName(seg: { source: string; speaker?: number }, names: Record<string, string> | undefined, me = 'Yo', other = 'Otra persona'): string {
+/** Nombre visible de quien habla: "Me", el nombre que le diste o "Person N" (en el idioma de la interfaz). */
+export function speakerName(seg: { source: string; speaker?: number }, names: Record<string, string> | undefined, me = T('Me'), other = T('Other person')): string {
   if (seg.source === 'me') return me;
   if (!seg.speaker) return other;
-  return names?.[seg.speaker]?.trim() || `Persona ${seg.speaker}`;
+  return names?.[seg.speaker]?.trim() || T('Person {n}', { n: seg.speaker });
 }

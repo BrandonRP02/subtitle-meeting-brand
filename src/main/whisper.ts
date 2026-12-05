@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import type { Settings, Source } from '../shared';
 import { resPath } from './store';
+import { T } from '../i18n';
 
 const PORT = 8178;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -62,8 +63,8 @@ export class Whisper {
 
   async start(s: Settings) {
     if (await this.alive()) return;
-    if (!existsSync(whisperExe())) throw new Error('Falta whisper-server.exe. Ejecuta: npm run setup');
-    if (!existsSync(whisperModelPath(s))) throw new Error(`Falta el modelo ${s.whisperModel}. Ejecuta: npm run setup`);
+    if (!existsSync(whisperExe())) throw new Error(T('whisper-server.exe is missing. Run: npm run setup'));
+    if (!existsSync(whisperModelPath(s))) throw new Error(T('Model {m} is missing. Run: npm run setup', { m: s.whisperModel }));
 
     const args = [
       '-m', whisperModelPath(s), '--host', '127.0.0.1', '--port', String(PORT),
@@ -91,7 +92,7 @@ export class Whisper {
       if (await this.alive()) return;
       await new Promise((r) => setTimeout(r, 400));
     }
-    throw new Error('whisper-server no arrancó a tiempo');
+    throw new Error(T('whisper-server did not start in time'));
   }
 
   /** Detiene el servidor y libera la VRAM/RAM del modelo. */

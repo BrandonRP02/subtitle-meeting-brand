@@ -1,6 +1,7 @@
 // Memoria entre sesiones: relaciona cada reunión con las anteriores del mismo tema para dar continuidad
 // (pendientes que siguen abiertos, qué preparar para la próxima llamada, qué mejorar).
 import type { Meeting } from '../shared';
+import { locale, T } from '../i18n';
 
 type MeetingInfo = Omit<Meeting, 'segments'>;
 
@@ -24,7 +25,7 @@ export function keywords(...texts: (string | undefined)[]): Set<string> {
 
 /** Palabras clave que describen una reunión: tema escrito, la ficha (tema + glosario) y las que guardó su resumen. */
 export const meetingKeywords = (m: MeetingInfo) =>
-  keywords(m.topic, m.brief?.match(/TEMA\s*:\s*(.+)/i)?.[1], m.brief?.split(/GLOSARIO\s*:/i)[1], ...(m.followup?.keywords ?? []));
+  keywords(m.topic, m.brief?.match(/(?:TEMA|TOPIC)\s*:\s*(.+)/i)?.[1], m.brief?.split(/(?:GLOSARIO|GLOSSARY)\s*:/i)[1], ...(m.followup?.keywords ?? []));
 
 /**
  * Reuniones anteriores relacionadas con `current`: comparten palabras clave del tema/glosario. Se ordenan por afinidad
@@ -53,11 +54,11 @@ export function historyText(prev: MeetingInfo[]): string {
   return prev
     .map((m) => {
       const f = m.followup;
-      const date = new Date(m.startedAt).toLocaleDateString();
+      const date = new Date(m.startedAt).toLocaleDateString(locale());
       const lines = [`[${date}] ${m.topic || m.title}`];
-      if (f?.pending.length) lines.push(`- Pendientes: ${f.pending.join('; ')}`);
-      if (f?.nextCall.length) lines.push(`- Para la siguiente llamada: ${f.nextCall.join('; ')}`);
-      if (f?.lessons.length) lines.push(`- A mejorar: ${f.lessons.join('; ')}`);
+      if (f?.pending.length) lines.push(`- ${T('Open items')}: ${f.pending.join('; ')}`);
+      if (f?.nextCall.length) lines.push(`- ${T('For the next call')}: ${f.nextCall.join('; ')}`);
+      if (f?.lessons.length) lines.push(`- ${T('To improve')}: ${f.lessons.join('; ')}`);
       if (!f && m.summary) lines.push(m.summary.slice(0, 600));
       return lines.join('\n');
     })

@@ -3,6 +3,7 @@
 // "presupuesto" encuentra "presupuestos" y "presupuestado". Lo usan la búsqueda y "Preguntar a tus reuniones".
 import type { Meeting } from '../shared';
 import { speakerName } from './text';
+import { locale, T } from '../i18n';
 
 export interface Chunk {
   meetingId: string;
@@ -37,7 +38,7 @@ export function chunkMeetings(meetings: Meeting[]): Chunk[] {
     if (m.summary) for (const sec of m.summary.split(/\n(?=#{1,4}\s)/)) if (sec.trim()) out.push({ ...base, kind: 'summary', text: sec.trim() });
     const f = m.followup;
     if (f && (f.pending.length || f.nextCall.length)) {
-      out.push({ ...base, kind: 'memory', text: [...f.pending.map((x) => `Pendiente: ${x}`), ...f.nextCall.map((x) => `Próxima llamada: ${x}`)].join('\n') });
+      out.push({ ...base, kind: 'memory', text: [...f.pending.map((x) => `${T('Pending')}: ${x}`), ...f.nextCall.map((x) => `${T('Next call')}: ${x}`)].join('\n') });
     }
   }
   return out;
@@ -96,7 +97,7 @@ export function askContext(hits: Hit[], maxChars = 14000): { text: string; used:
   const used: Hit[] = [];
   let text = '';
   for (const h of hits) {
-    const block = `[${used.length + 1}] ${new Date(h.startedAt).toLocaleDateString()} · ${h.title} (${h.kind === 'transcript' ? 'transcripción' : h.kind === 'summary' ? 'resumen' : 'memoria'})\n${h.text}\n\n`;
+    const block = `[${used.length + 1}] ${new Date(h.startedAt).toLocaleDateString(locale())} · ${h.title} (${T(h.kind === 'transcript' ? 'transcript' : h.kind === 'summary' ? 'summary' : 'memory')})\n${h.text}\n\n`;
     if (text.length + block.length > maxChars) break;
     text += block;
     used.push(h);

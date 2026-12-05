@@ -1,6 +1,7 @@
 import type { Attendee, Followup, Meeting, Settings } from '../shared';
 import { generate, type Msg } from './ai';
 import { currentTurn, detectLang, partialStrings, speakerName, type TurnSeg } from './text';
+import { getLang } from '../i18n';
 
 export { currentTurn };
 
@@ -59,7 +60,21 @@ export interface MeetingCtx {
   attendees?: Attendee[];
 }
 
-const BRIEF_SYSTEM =
+// La ficha, el resumen y las respuestas sobre tus reuniones se escriben en el idioma de la interfaz (getLang()).
+const BRIEF_SYSTEM_EN =
+  'You maintain the BRIEF of an ongoing meeting so another assistant understands what is being discussed and suggests replies consistent with the conversation.\n' +
+  'Return ONLY the brief, in English, with this exact format:\n' +
+  'TOPIC: <one line with the topic and domain>\n' +
+  'CONTEXT: <2-3 sentences: what is being discussed now, the goal and the problems or decisions mentioned>\n' +
+  'GLOSSARY:\n- <Correctly spelled term>: <what it is in THIS context, in a few words>\n' +
+  'OPEN ITEMS: <open questions or topics, or "none">\n' +
+  'Rules:\n' +
+  '- Identify the domain (e.g., software development, sales, healthcare) and define proper nouns, products, tools, acronyms and jargon AS THEY ARE USED in the meeting.\n' +
+  '- If a term matches a common word or is a name you do not know, interpret it according to the domain and verify it with search if you have it.\n' +
+  '- Automatic transcription misspells proper nouns (split with hyphens, lowercase or similar-sounding): spell them correctly in the glossary.\n' +
+  '- Keep what is useful from the previous brief and update it with what is new. At most 8 terms and 900 characters in total. Do not invent facts.';
+
+const BRIEF_SYSTEM_ES =
   'Mantienes la FICHA de una reunión en curso para que otro asistente entienda de qué se habla y sugiera respuestas coherentes con la conversación.\n' +
   'Devuelve SOLO la ficha, en español, con este formato exacto:\n' +
   'TEMA: <una línea con el tema y el dominio>\n' +
@@ -75,15 +90,22 @@ const BRIEF_SYSTEM =
 /** Actualiza la ficha con lo dicho desde la última vez. Si la búsqueda en Google no está disponible, se hace sin ella. */
 export async function updateBrief(s: Settings, ctx: MeetingCtx, recent: TurnSeg[]): Promise<string> {
   const lines = recent.map((x) => `${speakerName(x, ctx.names)}: ${x.text}`).join('\n').slice(-4000);
-  const user =
-    `Tema indicado por el usuario: ${ctx.topic || '(no indicado)'}\n` +
-    (ctx.attendees?.length ? `Asistentes (calendario): ${ctx.attendees.map((a) => a.name).join(', ')}\n` : '') +
-    (ctx.history ? `\nReuniones anteriores relacionadas (para dar continuidad; incluye en PENDIENTE lo que siga abierto):\n${ctx.history}\n` : '') +
-    (s.userContext ? `Sobre el usuario: ${s.userContext}\n` : '') +
-    `\nFicha anterior:\n${ctx.brief || '(ninguna todavía)'}\n\nTranscripción reciente:\n${lines || '(aún no se ha hablado)'}\n\nDevuelve la ficha actualizada.`;
+  const en = getLang() === 'en';
+  const user = en
+    ? `Topic given by the user: ${ctx.topic || '(none)'}\n` +
+      (ctx.attendees?.length ? `Attendees (calendar): ${ctx.attendees.map((a) => a.name).join(', ')}\n` : '') +
+      (ctx.history ? `\nRelated earlier meetings (for continuity; include under OPEN ITEMS whatever is still open):\n${ctx.history}\n` : '') +
+      (s.userContext ? `About the user: ${s.userContext}\n` : '') +
+      `\nPrevious brief:\n${ctx.brief || '(none yet)'}\n\nRecent transcript:\n${lines || '(nothing said yet)'}\n\nReturn the updated brief.`
+    : `Tema indicado por el usuario: ${ctx.topic || '(no indicado)'}\n` +
+      (ctx.attendees?.length ? `Asistentes (calendario): ${ctx.attendees.map((a) => a.name).join(', ')}\n` : '') +
+      (ctx.history ? `\nReuniones anteriores relacionadas (para dar continuidad; incluye en PENDIENTE lo que siga abierto):\n${ctx.history}\n` : '') +
+      (s.userContext ? `Sobre el usuario: ${s.userContext}\n` : '') +
+      `\nFicha anterior:\n${ctx.brief || '(ninguna todavía)'}\n\nTranscripción reciente:\n${lines || '(aún no se ha hablado)'}\n\nDevuelve la ficha actualizada.`;
+  const system = en ? BRIEF_SYSTEM_EN : BRIEF_SYSTEM_ES;
   const run = async (search: boolean) => {
     let out = '';
-    for await (const t of generate(s, { kind: 'brief', system: BRIEF_SYSTEM, messages: [{ role: 'user', content: user }], maxTokens: 600, search, fallback: false })) out += t;
+    for await (const t of generate(s, { kind: 'brief', system, messages: [{ role: 'user', content: user }], maxTokens: 600, search, fallback: false })) out += t;
     return out.trim();
   };
   let out: string;
@@ -94,7 +116,7 @@ export async function updateBrief(s: Settings, ctx: MeetingCtx, recent: TurnSeg[
 
 /** Términos del glosario de la ficha (para enseñarle a Whisper cómo se escriben). */
 export function briefTerms(brief: string): string[] {
-  const g = brief.split(/\n\s*GLOSARIO\s*:/i)[1]?.split(/\n\s*PENDIENTE\s*:/i)[0] ?? '';
+  const g = brief.split(/\n\s*(?:GLOSARIO|GLOSSARY)\s*:/i)[1]?.split(/\n\s*(?:PENDIENTE|OPEN ITEMS)\s*:/i)[0] ?? '';
   return g.split('\n').map((l) => l.match(/^\s*[-*•]\s*\**([^:*]{2,40})\**\s*:/)?.[1]?.trim() ?? '').filter(Boolean).slice(0, 8);
 }
 
@@ -151,9 +173,26 @@ const SUMMARY_SCHEMA = {
   required: ['resumen', 'pendientes', 'proxima_llamada', 'aprendizajes', 'palabras_clave'],
 };
 
-const SUMMARY_SYSTEM =
+// Las claves del JSON se quedan en español en los dos idiomas (es solo el formato interno).
+const SUMMARY_SYSTEM_EN =
+  'You are an assistant that writes meeting notes and prepares the user ("Me") for their next calls. ' +
+  'Write in English (keep proper nouns and quotes as they were said). Do not invent facts: if something was not said, leave it out.\n' +
+  'Return JSON with:\n' +
+  '- "resumen": Markdown. Use EXACTLY these headings, in this order, without adding anything to them:\n' +
+  '  ## Summary\n  ## Key points\n  ## Decisions\n  ## Open tasks\n  ## Follow-up on earlier sessions\n  ## For the next call\n  ## How to improve next time\n' +
+  '  What goes in each: Summary = 3-5 sentences. Key points = bullets. Decisions = bullets, or "None". ' +
+  'Open tasks = bullets with owner and date if they were mentioned. ' +
+  'Follow-up on earlier sessions = ONLY if you are given earlier meetings (otherwise omit the whole section): which open items were resolved, which are still open and what changed. ' +
+  'For the next call = concrete preparation: topics to pick up, questions worth asking, data or materials to bring. ' +
+  'How to improve next time = 2-4 practical, kind and concrete tips about "Me"\'s contributions (clarity, commitments without a date, unanswered questions, missed opportunities).\n' +
+  '- "pendientes": tasks or topics that remain open (short phrases).\n' +
+  '- "proxima_llamada": what to prepare or pick up in the next call (short phrases).\n' +
+  '- "aprendizajes": what the user should improve in their contributions (short phrases).\n' +
+  '- "palabras_clave": 5-10 keywords for the topic (names of products, projects, clients, technologies).';
+
+const SUMMARY_SYSTEM_ES =
   'Eres un asistente que redacta notas de reuniones y prepara al usuario ("Yo") para sus próximas llamadas. ' +
-  'Escribe en el idioma predominante de la transcripción. No inventes datos: si algo no se dijo, no lo pongas.\n' +
+  'Escribe en español (conserva los nombres propios y las citas tal como se dijeron). No inventes datos: si algo no se dijo, no lo pongas.\n' +
   'Devuelve JSON con:\n' +
   '- "resumen": Markdown. Usa EXACTAMENTE estos títulos, en este orden y sin añadirles nada:\n' +
   '  ## Resumen\n  ## Puntos clave\n  ## Decisiones\n  ## Tareas pendientes\n  ## Seguimiento de sesiones anteriores\n  ## Para la próxima llamada\n  ## Cómo mejorar la próxima vez\n' +
@@ -169,17 +208,25 @@ const SUMMARY_SYSTEM =
 
 /** Resume la reunión y extrae la memoria para las siguientes. `prior`: reuniones anteriores relacionadas, para dar continuidad. */
 export async function summarize(s: Settings, m: Meeting, prior: Omit<Meeting, 'segments'>[] = [], history = ''): Promise<{ summary: string; followup?: Followup }> {
-  let tr = m.segments.map((x) => `${speakerName(x, m.speakers, 'Yo', 'Otro')}: ${x.text}`).join('\n');
+  const en = getLang() === 'en';
+  let tr = m.segments.map((x) => `${speakerName(x, m.speakers, en ? 'Me' : 'Yo', en ? 'Other' : 'Otro')}: ${x.text}`).join('\n');
   const limit = s.llmProvider === 'gemini' ? 400000 : 14000; // Gemini admite reuniones enteras; la IA local, ~8k tokens
   if (tr.length > limit) tr = tr.slice(0, limit * 0.4) + '\n[...]\n' + tr.slice(-limit * 0.6);
-  const system = SUMMARY_SYSTEM +
-    (m.topic ? `\nTema de la reunión: ${m.topic}` : '') +
-    (m.attendees?.length ? `\nAsistentes según el calendario: ${m.attendees.map((a) => a.name).join(', ')}. Si la conversación deja claro quién es cada "Persona N" (p. ej., alguien la llama por su nombre), usa su nombre.` : '') +
-    (m.brief ? `\nFicha de la reunión (úsala para interpretar bien los términos y escribir bien los nombres propios):\n${m.brief}` : '') +
-    (s.userContext ? `\nSobre el usuario: ${s.userContext}` : '');
-  const user =
-    (prior.length ? `Reuniones anteriores relacionadas (de la más afín a la menos):\n${history}\n\n` : 'No hay reuniones anteriores relacionadas.\n\n') +
-    `Transcripción de esta reunión:\n${tr}`;
+  const people = m.attendees?.map((a) => a.name).join(', ');
+  const system = en
+    ? SUMMARY_SYSTEM_EN +
+      (m.topic ? `\nMeeting topic: ${m.topic}` : '') +
+      (people ? `\nAttendees according to the calendar: ${people}. If the conversation makes it clear who each "Person N" is (e.g., someone calls them by name), use their name.` : '') +
+      (m.brief ? `\nMeeting brief (use it to interpret terms correctly and spell proper nouns right):\n${m.brief}` : '') +
+      (s.userContext ? `\nAbout the user: ${s.userContext}` : '')
+    : SUMMARY_SYSTEM_ES +
+      (m.topic ? `\nTema de la reunión: ${m.topic}` : '') +
+      (people ? `\nAsistentes según el calendario: ${people}. Si la conversación deja claro quién es cada "Persona N" (p. ej., alguien la llama por su nombre), usa su nombre.` : '') +
+      (m.brief ? `\nFicha de la reunión (úsala para interpretar bien los términos y escribir bien los nombres propios):\n${m.brief}` : '') +
+      (s.userContext ? `\nSobre el usuario: ${s.userContext}` : '');
+  const user = en
+    ? (prior.length ? `Related earlier meetings (most to least related):\n${history}\n\n` : 'There are no related earlier meetings.\n\n') + `Transcript of this meeting:\n${tr}`
+    : (prior.length ? `Reuniones anteriores relacionadas (de la más afín a la menos):\n${history}\n\n` : 'No hay reuniones anteriores relacionadas.\n\n') + `Transcripción de esta reunión:\n${tr}`;
   let out = '';
   for await (const tok of generate(s, { kind: 'summary', system, messages: [{ role: 'user', content: user }], maxTokens: 3000, jsonSchema: SUMMARY_SCHEMA })) out += tok;
   const clean = (a: unknown) => (Array.isArray(a) ? a.map(String).map((x) => x.trim()).filter(Boolean).slice(0, 12) : []);
@@ -212,7 +259,15 @@ export async function translate(s: Settings, texts: string[], to: 'es' | 'en', g
 }
 
 // ---------- Preguntar a tus reuniones ----------
-const ASK_SYSTEM =
+const ASK_SYSTEM_EN =
+  'You answer the user\'s ("Me") questions about THEIR past meetings, using ONLY the excerpts you are given (transcripts, ' +
+  'summaries and notes). Rules:\n' +
+  '- Answer in the language of the question, directly and briefly (2-6 sentences or bullets).\n' +
+  '- Cite sources with their number in square brackets, e.g. [2], right after each fact.\n' +
+  '- If the excerpts do not contain the answer, say so clearly ("I can\'t find it in your meetings") and suggest what to search for. Do not invent.\n' +
+  '- If meetings contradict each other, give the most recent one and mention the change.';
+
+const ASK_SYSTEM_ES =
   'Respondes preguntas del usuario ("Yo") sobre SUS reuniones pasadas, usando SOLO los fragmentos que se te dan (transcripciones, ' +
   'resúmenes y notas). Reglas:\n' +
   '- Responde en el idioma de la pregunta, de forma directa y breve (2-6 frases o viñetas).\n' +
@@ -222,7 +277,8 @@ const ASK_SYSTEM =
 
 export async function ask(s: Settings, question: string, context: string): Promise<string> {
   let out = '';
-  const user = `Fragmentos de mis reuniones:\n\n${context}\nPregunta: ${question}`;
-  for await (const tok of generate(s, { kind: 'ask', system: ASK_SYSTEM, messages: [{ role: 'user', content: user }], maxTokens: 900 })) out += tok;
+  const en = getLang() === 'en';
+  const user = en ? `Excerpts from my meetings:\n\n${context}\nQuestion: ${question}` : `Fragmentos de mis reuniones:\n\n${context}\nPregunta: ${question}`;
+  for await (const tok of generate(s, { kind: 'ask', system: en ? ASK_SYSTEM_EN : ASK_SYSTEM_ES, messages: [{ role: 'user', content: user }], maxTokens: 900 })) out += tok;
   return out.trim();
 }

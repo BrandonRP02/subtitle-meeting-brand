@@ -1,5 +1,6 @@
 import type { Source } from '../shared';
 import { Segmenter } from './segmenter';
+import { T } from '../i18n';
 
 export type SendSeg = (source: Source, id: string, final: boolean, t0: number, t1: number, pcm: Float32Array) => void;
 
@@ -29,10 +30,10 @@ export class Capture {
     try {
       sys = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
     } catch (e) {
-      throw new Error(`No se pudo capturar el audio del sistema (${(e as Error).name}: ${(e as Error).message}).`);
+      throw new Error(T('Could not capture system audio ({name}: {msg}).', { name: (e as Error).name, msg: (e as Error).message }));
     }
     sys.getVideoTracks().forEach((t) => t.stop());
-    if (!sys.getAudioTracks().length) throw new Error('No se pudo capturar el audio del sistema');
+    if (!sys.getAudioTracks().length) throw new Error(T('Could not capture system audio'));
     this.attach(sys, 'other', send, o);
 
     if (!o.withMic) return null;
@@ -47,8 +48,8 @@ export class Capture {
     } catch (e) {
       const denied = (e as Error).name === 'NotAllowedError';
       return denied
-        ? 'Windows bloquea el micrófono para esta app: actívalo en Configuración › Privacidad y seguridad › Micrófono (permitir apps de escritorio). Mientras tanto solo se transcribe el audio del sistema.'
-        : `No se pudo usar el micrófono (${(e as Error).message}). Solo se transcribe el audio del sistema.`;
+        ? T('Windows is blocking the microphone for this app: turn it on in Settings › Privacy & security › Microphone (allow desktop apps). Until then, only system audio is transcribed.')
+        : T('Could not use the microphone ({msg}). Only system audio is transcribed.', { msg: (e as Error).message });
     }
   }
 

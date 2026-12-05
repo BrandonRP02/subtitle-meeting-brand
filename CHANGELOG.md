@@ -1,26 +1,33 @@
-# Cambios
+# Changelog
+
+## Unreleased
+
+- **English or Spanish interface:** the app is now in English by default; pick Spanish under *Settings › Interface language*. Summaries, the live meeting brief, answers to *Ask*, exported documents (Markdown, PDF, email, Notion) and notifications follow the chosen language. Reply suggestions still use the other person's language. Switching languages takes effect right away, even mid-meeting.
+- Meetings saved with the Spanish brief format keep working (topic and glossary are read in both languages).
+- Documentation, release notes and CI in English; README screenshots with the English interface.
+- New test that fails if any interface text is missing its Spanish translation.
 
 ## v0.2.1
 
-**Descarga:** `Subtitle-Copilot-Setup-0.2.1.exe`. Si ya tienes la v0.2.0 instalada, la app te ofrece la actualización sola (descarga solo los cambios).
+**Download:** `Subtitle-Copilot-Setup-0.2.1.exe`. If you already have v0.2.0 installed, the app offers the update on its own (it only downloads what changed).
 
-- **Corregido:** el reloj de grabación («00:00») se veía en la barra de título sin reunión en curso, y la barra de descarga del motor de voz y la fila de participantes podían quedar visibles vacías: el estilo de esos elementos anulaba el atributo `hidden`.
-- README con capturas nuevas: participantes, traducción, preguntar a tus reuniones, exportar, calendario, primer arranque y privacidad.
+- **Fixed:** the recording clock ("00:00") showed in the title bar with no meeting running, and the speech-engine download bar and the participants row could stay visible while empty: those elements' styles overrode the `hidden` attribute.
+- README with new screenshots: participants, translation, asking your meetings, export, calendar, first run and privacy.
 
 ## v0.2.0
 
-**Descarga:** `Subtitle-Copilot-Setup-0.2.0.exe` (≈109 MB). La primera vez descarga el motor de voz (versión GPU con NVIDIA, CPU sin ella). Windows SmartScreen puede avisar porque el instalador no está firmado: *Más información › Ejecutar de todas formas*.
+**Download:** `Subtitle-Copilot-Setup-0.2.0.exe` (≈109 MB). On first run it downloads the speech engine (GPU build with NVIDIA, CPU build without). Windows SmartScreen may warn you because the installer isn't signed: *More info › Run anyway*.
 
-- **Participantes:** cada voz de la otra parte se identifica como Persona 1, 2… (huella de voz local) y puedes ponerles nombre. Las sugerencias responden a quien hizo la pregunta.
-- **Pregúntale a tus reuniones:** búsqueda en transcripciones, traducciones, resúmenes y memoria, y respuestas de la IA citando la reunión de origen.
-- **Calendario** (Google Calendar u Outlook por enlace iCal privado): la próxima reunión como tema con un clic, sus asistentes y un aviso previo con lo pendiente de la última vez.
-- **Exportar** a Markdown, PDF, correo o Notion.
-- **Privacidad con Gemini:** correos, teléfonos, números largos, las palabras que elijas y (opcional) los nombres se ocultan antes de enviar el texto a Google y se restauran en la respuesta. Contador de cuota diaria.
-- **Traducción en vivo** ES↔EN y **atajos** `Ctrl+Alt+1` / `Ctrl+Alt+2` para copiar sugerencias desde cualquier app.
-- **Juegos y apps a pantalla completa:** se pausan el fondo de cristal y los subtítulos provisionales.
-- **Instalador de 109 MB** (antes 919 MB) y **actualizaciones automáticas**.
-- Corregido: sin Ollama instalado, la app podía bloquearse con un error al iniciar una reunión.
+- **Participants:** each voice on the other side is identified as Person 1, 2… (local voiceprint) and you can name them. Suggestions reply to whoever asked the question.
+- **Ask your meetings:** search across transcripts, translations, summaries and memory, with AI answers that cite the meeting they came from.
+- **Calendar** (Google Calendar or Outlook through a private iCal link): the next meeting as the topic with one click, its attendees, and a heads-up notification with what was left pending last time.
+- **Export** to Markdown, PDF, email or Notion.
+- **Privacy with Gemini:** emails, phone numbers, long numbers, words you choose and (optionally) names are hidden before the text is sent to Google and restored in the reply. Daily quota counter.
+- **Live translation** ES↔EN and `Ctrl+Alt+1` / `Ctrl+Alt+2` **shortcuts** to copy suggestions from any app.
+- **Full-screen games and apps:** the glass background and provisional captions pause.
+- **109 MB installer** (previously 919 MB) and **automatic updates**.
+- Fixed: without Ollama installed, the app could hang with an error when starting a meeting.
 
 ## v0.1.0
 
-Primera versión: subtítulos en vivo ES/EN con Whisper en GPU, dos sugerencias de respuesta con Gemini u Ollama, resúmenes con memoria entre sesiones, modo mini y overlay.
+First release: live ES/EN captions with Whisper on the GPU, two reply suggestions with Gemini or Ollama, summaries with cross-session memory, mini mode and overlay.

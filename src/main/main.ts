@@ -21,6 +21,7 @@ import { askContext, chunkMeetings, recentChunks, search } from './search';
 import { exportEmail, exportMarkdown, exportNotion, exportPdf } from './export';
 import { CPU_MODEL, GPU_MODEL, hasNvidia, runSetup, VAD_MODEL } from './setup';
 import { installUpdate, startUpdater, type UpdateInfo } from './updater';
+import { getLang, locale, setLang, T } from '../i18n';
 
 let win: BrowserWindow | null = null;
 let overlay: BrowserWindow | null = null;
@@ -188,8 +189,8 @@ let geminiCheck: { at: number; key: string; model: string; r: { ok: boolean; det
 async function engineStatus(): Promise<EngineStatus> {
   const models = await ollamaModels(settings);
   const localOk = !!models?.some((m) => m === settings.llmModel || m.startsWith(settings.llmModel + ':'));
-  const local = { label: `IA local · ${settings.llmModel}`, ok: localOk };
-  let ai: EngineStatus['ai'] = { ...local, detail: models === null ? 'Ollama no está abierto' : localOk ? '' : 'Modelo no descargado' };
+  const local = { label: T('Local AI · {model}', { model: settings.llmModel }), ok: localOk };
+  let ai: EngineStatus['ai'] = { ...local, detail: models === null ? T('Ollama is not running') : localOk ? '' : T('Model not downloaded') };
   let fallback: EngineStatus['fallback'];
   if (settings.llmProvider === 'gemini') {
     const key = getGeminiKey();
@@ -197,7 +198,7 @@ async function engineStatus(): Promise<EngineStatus> {
       geminiCheck = { at: Date.now(), key, model: settings.geminiModel, r: await checkGemini(settings) };
     }
     ai = { label: GEMINI_NAMES[settings.geminiModel] ?? settings.geminiModel, ok: geminiCheck.r.ok, detail: geminiCheck.r.detail };
-    if (settings.localFallback) fallback = { label: 'Respaldo local', ok: localOk };
+    if (settings.localFallback) fallback = { label: T('Local fallback'), ok: localOk };
   }
   return {
     whisperBinary: existsSync(whisperExe()),
@@ -234,7 +235,7 @@ function startSetup(): Promise<void> {
     if (!plan.needBinary && !plan.needModel && !plan.needVad) return;
     await runSetup(plan, (p) => { setupState = p.done ? null : p; send('setup', p); });
   })()
-    .catch((e) => { const p = { step: 'error', label: `No se pudo descargar el motor de voz: ${e instanceof Error ? e.message : e}`, error: String(e) }; setupState = p; send('setup', p); })
+    .catch((e) => { const p = { step: 'error', label: T('Could not download the speech engine: {e}', { e: e instanceof Error ? e.message : String(e) }), error: String(e) }; setupState = p; send('setup', p); })
     .finally(() => { setupRun = null; });
   return setupRun;
 }
@@ -369,7 +370,7 @@ function refreshBrief(force = false) {
 /** Busca reuniones anteriores del mismo tema (por tema escrito y glosario) y guarda lo que dejaron pendiente. */
 function loadHistory() {
   if (!meeting) return;
-  const probe = [meeting.topic ?? '', meeting.brief?.match(/TEMA\s*:\s*(.+)/i)?.[1] ?? ''].join(' ');
+  const probe = [meeting.topic ?? '', meeting.brief?.match(/(?:TEMA|TOPIC)\s*:\s*(.+)/i)?.[1] ?? ''].join(' ');
   if (!probe.trim() || probe === historyFrom) return;
   historyFrom = probe;
   const prev = relatedMeetings(meeting, listMeetings());
@@ -533,7 +534,8 @@ async function summarizeMeeting(id: string): Promise<string | null> {
 function registerIpc() {
   ipcMain.handle('settings:get', () => settings);
   ipcMain.handle('settings:set', (_, s: Settings) => {
-    settings = s; saveSettings(s);
+    if (s.uiLang !== getLang()) geminiCheck = null; // el estado de la clave se vuelve a describir en el nuevo idioma
+    settings = s; saveSettings(s); setLang(s.uiLang);
     send('settings', s);
     if (s.lowPower) lastBackdrop = null; else void captureBackdrop();
     if (s.overlayEnabled && meeting) showOverlay(); else if (!s.overlayEnabled) overlay?.close();
@@ -549,7 +551,7 @@ function registerIpc() {
     resetUsage();
     if (setupRun || !existsSync(whisperExe()) || !existsSync(whisperModelPath(settings))) {
       void startSetup();
-      throw new Error('El motor de voz aún se está descargando (solo la primera vez). Verás el progreso arriba; inténtalo cuando termine.');
+      throw new Error(T("The speech engine is still downloading (first run only). You'll see the progress above; try again when it finishes."));
     }
     if (settings.llmProvider === 'ollama') {
       await ensureOllama();
@@ -573,7 +575,8 @@ function registerIpc() {
     }
     otherSegs.clear(); lastText.other = ''; lastText.me = ''; lastSugKey = ''; lastGood = []; shown = []; readBuf = '';
     meetingTopic = String(topic ?? '').trim().slice(0, 300); brief = ''; terms = []; briefIdx = 0; briefAt = 0; history = ''; historyFrom = '';
-    meeting = { id: randomUUID(), title: meetingTopic ? `${meetingTopic.slice(0, 60)} · ${new Date().toLocaleString()}` : `Reunión ${new Date().toLocaleString()}`, startedAt: Date.now(), segments: [], ...(meetingTopic ? { topic: meetingTopic } : {}) };
+    const now = new Date().toLocaleString(locale());
+    meeting = { id: randomUUID(), title: meetingTopic ? `${meetingTopic.slice(0, 60)} · ${now}` : T('Meeting {date}', { date: now }), startedAt: Date.now(), segments: [], ...(meetingTopic ? { topic: meetingTopic } : {}) };
     // Si la reunión coincide con un evento del calendario, se guardan sus asistentes (nombres para el resumen y el correo)
     const ev = calendar?.current();
     if (ev) { meeting.event = ev.title; if (ev.attendees.length) meeting.attendees = ev.attendees; }
@@ -603,7 +606,7 @@ function registerIpc() {
     saveMeeting(m);
     // Resumen automático con la memoria para la próxima llamada (si hubo conversación suficiente)
     if (settings.autoSummary && m.segments.length >= 4) {
-      void summarizeMeeting(m.id).catch((e) => send('error', `No se pudo generar el resumen: ${e instanceof Error ? e.message : e}`));
+      void summarizeMeeting(m.id).catch((e) => send('error', T('Could not generate the summary: {e}', { e: e instanceof Error ? e.message : String(e) })));
     }
     return m.id;
   });
@@ -641,7 +644,7 @@ function registerIpc() {
     const question = String(q ?? '').trim().slice(0, 500);
     if (!question) return { answer: '', sources: [] };
     const chunks = chunkMeetings(allMeetings());
-    if (!chunks.length) return { answer: 'Aún no hay reuniones guardadas.', sources: [] };
+    if (!chunks.length) return { answer: T('No saved meetings yet.'), sources: [] };
     // por palabras primero; si nada coincide (otro idioma, sinónimos), la IA lee lo más reciente
     const hits = search(chunks, question, 24);
     const { text, used } = askContext(hits.length ? hits : recentChunks(chunks));
@@ -651,7 +654,7 @@ function registerIpc() {
   });
 
   // Exportar
-  const loadOr = (id: string) => { const m = getMeeting(id); if (!m) throw new Error('Reunión no encontrada'); return m; };
+  const loadOr = (id: string) => { const m = getMeeting(id); if (!m) throw new Error(T('Meeting not found')); return m; };
   ipcMain.handle('export:markdown', (_, id: string) => exportMarkdown(win, loadOr(id)));
   ipcMain.handle('export:pdf', (_, id: string) => exportPdf(win, loadOr(id)));
   ipcMain.handle('export:email', (_, id: string) => exportEmail(loadOr(id)));
@@ -730,8 +733,8 @@ function notifySoon(e: CalEvent) {
   const mins = Math.max(0, Math.round((e.start - Date.now()) / 60000));
   const pending = pendingFor(e);
   const n = new Notification({
-    title: mins ? `En ${mins} min: ${e.title}` : `Empieza ahora: ${e.title}`,
-    body: pending.length ? `Pendiente de la última vez:\n• ${pending.slice(0, 3).join('\n• ')}` : 'Pulsa para preparar la reunión en Subtitle Copilot.',
+    title: mins ? T('In {n} min: {title}', { n: mins, title: e.title }) : T('Starting now: {title}', { title: e.title }),
+    body: pending.length ? `${T('Pending from last time:')}\n• ${pending.slice(0, 3).join('\n• ')}` : T('Click to prepare the meeting in Subtitle Copilot.'),
     icon: join(__dirname, '..', 'build', 'icon.ico'),
   });
   n.on('click', () => {
@@ -750,6 +753,7 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 
 app.whenReady().then(() => {
   settings = loadSettings();
+  setLang(settings.uiLang);
 
   // Audio del sistema (loopback de WASAPI): lo que "escuchas" por tus altavoces/auriculares
   // La fuente de pantalla solo hace falta como "envoltorio" del audio: se pide sin miniatura (capturar una imagen de la
@@ -784,10 +788,10 @@ app.whenReady().then(() => {
   fullscreen = new FullscreenWatch((active, game) => {
     send('fullscreen', { active, game });
     if (active) {
-      const what = game ? 'un juego a pantalla completa' : 'una app a pantalla completa';
+      const what = game ? T('a full-screen game') : T('a full-screen app');
       send('notice', meeting
-        ? `Detecté ${what}: pauso el fondo de cristal y los subtítulos provisionales para no restarle rendimiento (la transcripción sigue).`
-        : `Detecté ${what}: Subtitle Copilot queda en reposo para no restarle rendimiento.`);
+        ? T("Detected {what}: pausing the glass background and provisional captions so they don't slow it down (transcription continues).", { what })
+        : T("Detected {what}: Subtitle Copilot is idling so it doesn't slow it down.", { what }));
     } else void captureBackdrop();
   });
   if (settings.pauseOnFullscreen) fullscreen.start();
