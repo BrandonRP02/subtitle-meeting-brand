@@ -29,7 +29,7 @@
     "dist": "node build.mjs --prod && electron-builder --win --publish never && node scripts/after-dist.mjs",
     "icons": "node scripts/make-icons.mjs",
     "test": "node scripts/test.mjs",
-    "release": "node build.mjs --prod && electron-builder --win --publish always",
+    "release": "node build.mjs --prod && electron-builder --win --publish never",
     "check": "tsc --noEmit && node scripts/test.mjs"
   },
   "devDependencies": {
@@ -76,7 +76,8 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "shortcutName": "Subtitle Copilot",
-      "differentialPackage": true
+      "differentialPackage": true,
+      "artifactName": "Subtitle-Copilot-Setup-${version}.${ext}"
     },
     "compression": "normal",
     "electronLanguages": [

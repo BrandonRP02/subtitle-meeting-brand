@@ -43,7 +43,17 @@ jobs:
       - run: npm ci
       - run: npm run release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Firma de código opcional: añade estos secretos al repositorio cuando tengas un certificado
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      # Una sola release por etiqueta con todos los archivos (si electron-builder publica, sube en paralelo y
+      # puede crear releases duplicadas). Las notas salen de la sección de esta versión en CHANGELOG.md.
+      - name: Publicar en GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          while gh release view "$TAG" >/dev/null 2>&1; do gh release delete "$TAG" --yes; done
+          awk -v v="## $TAG" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          gh release create "$TAG" --title "Subtitle Copilot $TAG" --notes-file notes.md             release/Subtitle-Copilot-Setup-*.exe release/Subtitle-Copilot-Setup-*.exe.blockmap release/latest.yml
