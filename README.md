@@ -19,7 +19,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/img/live.png" alt="Pantalla En vivo: subtítulos de la reunión y dos sugerencias de respuesta" width="900" />
+  <img src="docs/img/live.png" alt="Pantalla En vivo: subtítulos con el nombre de cada participante, traducción al español y dos sugerencias de respuesta" width="900" />
 </p>
 
 ## ¿Qué es?
@@ -34,12 +34,16 @@ Una aplicación de escritorio, al estilo de Fireflies, pero que **funciona como 
 
 ## Capturas
 
-| Modo mini (siempre visible) | Reuniones: resumen con memoria entre sesiones |
+| Modo mini (siempre visible) | Reuniones: participantes, exportar y memoria entre sesiones |
 |:---:|:---:|
-| <img src="docs/img/mini.png" alt="Modo mini" width="300" /> | <img src="docs/img/meetings.png" alt="Resumen con seguimiento de sesiones anteriores" width="560" /> |
+| <img src="docs/img/mini.png" alt="Modo mini con subtítulo traducido y sugerencias" width="300" /> | <img src="docs/img/meetings.png" alt="Detalle de una reunión: exportar a Markdown, PDF, correo o Notion, nombres de participantes y resumen con seguimiento de sesiones anteriores" width="560" /> |
+
+| Preguntar a tus reuniones | Antes de empezar: calendario y primer arranque |
+|:---:|:---:|
+| <img src="docs/img/ask.png" alt="Respuesta a «¿Qué le prometí a Laura sobre la demo?» con citas a las reuniones de origen" width="430" /> | <img src="docs/img/start.png" alt="Aviso de la próxima reunión del calendario y descarga del motor de voz en el primer arranque" width="430" /> |
 
 <p align="center">
-  <img src="docs/img/settings.png" alt="Ajustes: proveedor de IA, clave de API y aviso de privacidad" width="760" />
+  <img src="docs/img/settings.png" alt="Ajustes: traducción en vivo, distinguir participantes por voz, privacidad con Gemini y contador de cuota" width="760" />
 </p>
 
 > Las capturas usan contenido y fondo de demostración.

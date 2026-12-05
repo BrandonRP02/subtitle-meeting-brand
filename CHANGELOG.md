@@ -1,5 +1,10 @@
 # Cambios
 
+## Sin publicar
+
+- **Corregido:** el reloj de grabación («00:00») se veía en la barra de título sin reunión en curso, y la barra de descarga del motor de voz y la fila de participantes podían quedar visibles vacías: el estilo de esos elementos anulaba el atributo `hidden`.
+- README con capturas nuevas: participantes, traducción, preguntar a tus reuniones, exportar, calendario, primer arranque y privacidad.
+
 ## v0.2.0
 
 **Descarga:** `Subtitle-Copilot-Setup-0.2.0.exe` (≈109 MB). La primera vez descarga el motor de voz (versión GPU con NVIDIA, CPU sin ella). Windows SmartScreen puede avisar porque el instalador no está firmado: *Más información › Ejecutar de todas formas*.
