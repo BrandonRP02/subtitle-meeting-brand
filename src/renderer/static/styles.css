@@ -246,3 +246,44 @@ body.lowpower * { animation: none !important; transition: none !important; }
 .related { margin: -4px 0 12px; }
 .small { font-size: 12.5px; }
 .badge.busy { background: rgba(251,191,36,.2); color: #fcd34d; }
+
+/* ---------- v0.2: participantes, traducción, calendario, búsqueda, exportar, cuota, descarga y actualización ---------- */
+.line .tr { margin-top: 3px; font-size: 12.5px; font-style: italic; color: #bfe9f5; opacity: .92; }
+.line .txt { display: inline; }
+/* color propio para cada participante (Persona 1…6) */
+.line.p1 .who, .person.p1 { --pc: #fbbf24; } .line.p2 .who, .person.p2 { --pc: #f472b6; } .line.p3 .who, .person.p3 { --pc: #a3e635; }
+.line.p4 .who, .person.p4 { --pc: #fb923c; } .line.p5 .who, .person.p5 { --pc: #c4b5fd; } .line.p6 .who, .person.p6 { --pc: #5eead4; }
+.line[class*=" p"] .who { color: var(--pc); }
+.people { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 4px; }
+.people.inline { margin: 0 0 12px; }
+.people .small { margin-right: 2px; }
+input.person { width: 128px; padding: 4px 11px; font-size: 12.5px; border-radius: 999px; border: 1px solid var(--pc); background: rgba(255,255,255,.08); color: var(--text); }
+input.person::placeholder { color: var(--pc); opacity: .9; }
+.cal-line { margin-top: 6px; font-size: 12.5px; color: #d9f99d; max-width: 560px; }
+button.link { background: none; border: 0; color: #a5f3fc; text-decoration: underline; cursor: pointer; font: inherit; padding: 0 0 0 4px; }
+.kbd { margin-left: auto; margin-right: 8px; font-size: 10.5px; color: var(--muted); border: 1px solid rgba(255,255,255,.25); border-radius: 7px; padding: 1px 7px; }
+.setup { margin: 0 4px; padding: 10px 14px; border-radius: 18px; background: rgba(34,211,238,.14); border: 1px solid rgba(165,243,252,.45); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; }
+.setup.bad { background: rgba(251,113,133,.16); border-color: rgba(251,113,133,.5); }
+.setup-txt { flex: 1 1 260px; }
+.setup-bar, .usage-bar { flex: 1 1 100%; height: 5px; border-radius: 9px; background: rgba(255,255,255,.15); overflow: hidden; }
+.setup-bar i, .usage-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--teal), var(--cyan)); transition: width .3s; }
+.usage { margin-top: 10px; font-size: 12px; }
+.usage small { display: block; color: var(--muted); font-size: 11px; }
+.usage.warn .usage-bar i { background: linear-gradient(90deg, #fbbf24, var(--coral)); }
+.tb-update { margin-left: 12px; font: inherit; font-size: 12px; font-weight: 600; color: #04202b; background: linear-gradient(135deg, #cffafe, #22d3ee); border: 0; border-radius: 999px; padding: 3px 12px; cursor: pointer; -webkit-app-region: no-drag; }
+.tb-update:disabled { opacity: .7; cursor: default; }
+.search { display: flex; gap: 8px; flex: 1 1 420px; max-width: 640px; }
+.search input { flex: 1; font-size: 13px; padding: 8px 14px; border-radius: 999px; }
+button.ghost.hot { border-color: rgba(45,212,191,.6); background: rgba(45,212,191,.2); }
+.hit { display: block; width: 100%; text-align: left; font: inherit; color: var(--text); background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.18); border-radius: 16px; padding: 9px 13px; margin: 0 0 8px; cursor: pointer; }
+.hit:hover { border-color: rgba(165,243,252,.85); background: rgba(34,211,238,.14); }
+.hit small { color: var(--muted); margin-left: 8px; }
+.hit span:last-child { display: block; margin-top: 3px; font-size: 12.5px; color: #dbe8f3; white-space: pre-line; }
+.hit .n { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%; font-size: 11px; font-weight: 800; color: #04202b; background: #a5f3fc; }
+.detail-actions.export { margin-top: -6px; align-items: center; }
+code { font-family: Consolas, monospace; font-size: .92em; background: rgba(255,255,255,.12); padding: 0 4px; border-radius: 5px; }
+fieldset { border: 1px solid rgba(255,255,255,.22); border-radius: 22px; padding: 14px 16px 16px; margin: 0; display: flex; flex-direction: column; gap: 12px; background: rgba(255,255,255,.05); }
+fieldset[hidden] { display: none; }
+fieldset legend { padding: 0 8px; font-weight: 650; }
+body.mini .people, body.mini .cal-line, body.mini .kbd, body.mini .setup-bar { display: none !important; }
+body.mini .line .tr { font-size: 11px; }

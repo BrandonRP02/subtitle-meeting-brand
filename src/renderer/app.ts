@@ -1,10 +1,13 @@
-import type { CaptionEvent, EngineStatus, Meeting, Settings, SuggestionsEvent } from '../shared';
+import type { CaptionEvent, EngineStatus, Meeting, Segment, Settings, SetupProgress, SuggestionsEvent, TranslationEvent, UpcomingEvent, Usage } from '../shared';
 import { Capture } from './capture';
 
 declare global { interface Window { api: { invoke(c: string, ...a: unknown[]): Promise<any>; on(c: string, cb: (p: any) => void): () => void } } }
 const api = window.api;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+/** Nombre visible de quien habla: "Tú", el nombre que le pusiste o "Persona N". */
+const whoName = (source: string, speaker: number | undefined, names: Record<string, string> | undefined) =>
+  source === 'me' ? 'Tú' : speaker ? names?.[speaker] || `Persona ${speaker}` : 'Otra persona';
 
 // ---------- Tabs ----------
 document.querySelectorAll<HTMLButtonElement>('nav button').forEach((b) =>
@@ -96,7 +99,7 @@ function renderEngine(s: EngineStatus) {
     row(whisperOk, `Whisper${s.whisperBackend ? `<small>${s.whisperBackend}</small>` : ''}`) +
     row(s.ai.ok, esc(s.ai.label)) +
     (s.fallback ? row(s.fallback.ok, esc(s.fallback.label)) : '') +
-    (!whisperOk ? '<div class="hint">Falta Whisper: ejecuta npm run setup</div>'
+    (!whisperOk ? '<div class="hint">Falta el motor de voz: se descarga solo la primera vez (progreso en «En vivo»).</div>'
       : !s.ai.ok ? `<div class="hint">${esc(s.ai.detail || 'IA no disponible')}${s.fallback?.ok ? ' · se usará la IA local' : ''}</div>` : '');
   // estado de la clave en Ajustes (la clave nunca vuelve a la interfaz: solo se sabe si hay una guardada)
   const where = s.keySource === 'env' ? 'en el archivo .env' : 'en Ajustes (cifrada)';
@@ -123,6 +126,8 @@ $('key-clear').onclick = async () => { renderEngine(await api.invoke('ai:setKey'
 // Muestra u oculta las opciones de Gemini según el proveedor elegido
 /** Textos que dependen de dónde se procesa la IA (se dice con claridad qué sale del equipo y qué no). */
 const providerTexts = (gem: boolean) => {
+  provider = gem ? 'gemini' : 'ollama';
+  renderUsage(null);
   $('ai-chip').textContent = gem ? 'Gemini' : 'IA local';
   $('settings-sub').textContent = gem
     ? 'La voz se transcribe en tu equipo. Para las sugerencias y los resúmenes, el texto se envía a Google Gemini.'
@@ -197,7 +202,11 @@ $('toggle').addEventListener('click', async () => {
       $('state').textContent = 'Iniciando motores…';
       const s: Settings = await api.invoke('settings:get');
       $('brief-line').hidden = true;
-      await api.invoke('session:start', topicInput.value.trim());
+      // si hay una reunión del calendario ahora mismo y no escribiste tema, se usa su título
+      const ev = currentEvent();
+      if (ev && !topicInput.value.trim()) { topicInput.value = ev.title; try { localStorage.setItem('topic', ev.title); } catch { /* */ } }
+      liveId = await api.invoke('session:start', topicInput.value.trim());
+      liveNames = {}; people.clear(); renderPeople();
       const micWarning = await capture.start({ withMic: s.micEnabled, interim: !s.lowPower, onLevel: setEq }, (source, id, final, t0, t1, pcm) => {
         const copy = pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength);
         void api.invoke('audio:segment', source, id, final, t0, t1, copy);
@@ -210,12 +219,14 @@ $('toggle').addEventListener('click', async () => {
       $('suggestions').innerHTML = EMPTY_SUGS;
       running = true;
       setRunningUi(true);
+      renderCalendar();
       $('state').textContent = 'Escuchando… los subtítulos aparecen mientras se habla.';
     } else {
       await capture.stop();
       const id: string | null = await api.invoke('session:stop');
       running = false;
       setRunningUi(false);
+      renderCalendar();
       $('state').textContent = 'Reunión guardada. Generando el resumen y las notas para la próxima llamada…';
       if (id) selectedId = id;
     }
@@ -241,9 +252,58 @@ api.on('caption', (ev: CaptionEvent) => {
     lines.set(ev.id, el);
     box.appendChild(el);
   }
-  el.className = `line ${ev.source}` + (ev.final ? '' : ' interim');
-  el.innerHTML = `<span class="who">${ev.source === 'me' ? 'Tú' : 'Otra persona'}</span>${esc(ev.text)}`;
+  el.className = `line ${ev.source}` + (ev.final ? '' : ' interim') + (ev.speaker ? ` p${((ev.speaker - 1) % 6) + 1}` : '');
+  if (ev.speaker) { el.dataset.speaker = String(ev.speaker); addPerson(ev.speaker); }
+  const tr = el.querySelector('.tr')?.outerHTML ?? '';
+  el.innerHTML = `<span class="who">${esc(whoName(ev.source, ev.speaker, liveNames))}</span><span class="txt">${esc(ev.text)}</span>${tr}`;
   box.scrollTop = box.scrollHeight;
+});
+
+// Traducción en vivo: aparece debajo de la frase original
+api.on('translation', (ev: TranslationEvent) => {
+  const el = lines.get(ev.id);
+  if (!el) return;
+  let tr = el.querySelector<HTMLElement>('.tr');
+  if (!tr) { tr = document.createElement('div'); tr.className = 'tr'; el.appendChild(tr); }
+  tr.textContent = ev.text;
+  const box = $('captions');
+  box.scrollTop = box.scrollHeight;
+});
+
+// ---------- Participantes (identificados por la voz) ----------
+let liveId = '';
+let liveNames: Record<string, string> = {};
+const people = new Set<number>();
+function addPerson(n: number) {
+  if (people.has(n)) return;
+  people.add(n);
+  renderPeople();
+}
+function renderPeople() {
+  const box = $('people');
+  box.hidden = !people.size;
+  box.innerHTML = '<span class="muted small">Participantes:</span>';
+  [...people].sort((a, b) => a - b).forEach((n) => {
+    const i = document.createElement('input');
+    i.className = `person p${((n - 1) % 6) + 1}`;
+    i.placeholder = `Persona ${n}`;
+    i.value = liveNames[n] ?? '';
+    i.maxLength = 60;
+    i.title = 'Escribe su nombre: se usará en los subtítulos, las sugerencias y el resumen';
+    i.onchange = () => void api.invoke('meetings:speaker', liveId, n, i.value);
+    i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
+    box.appendChild(i);
+  });
+}
+api.on('speakers', (e: { id: string; speakers: Record<string, string> }) => {
+  if (e.id !== liveId) return;
+  liveNames = e.speakers ?? {};
+  // reetiqueta las frases ya mostradas
+  lines.forEach((el) => {
+    const n = Number(el.dataset.speaker);
+    const who = el.querySelector('.who');
+    if (n && who) who.textContent = whoName('other', n, liveNames);
+  });
 });
 
 let sugKey = '';
@@ -279,6 +339,93 @@ api.on('suggestions', (ev: SuggestionsEvent) => {
 });
 
 api.on('error', (m: string) => showError(m));
+
+// Atajos: Ctrl+1 / Ctrl+2 dentro de la ventana (Ctrl+Alt+1 / 2 funcionan desde cualquier app durante la reunión)
+document.addEventListener('keydown', (e) => {
+  if (!e.ctrlKey || e.altKey || !['1', '2'].includes(e.key)) return;
+  const t = e.target as HTMLElement;
+  if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
+  e.preventDefault();
+  void api.invoke('suggestion:copy', Number(e.key) - 1);
+});
+api.on('sug-copied', (n: number) => {
+  const b = $('suggestions').querySelectorAll<HTMLElement>('.sug-item')[n];
+  if (!b) return;
+  b.classList.add('copied');
+  const c = b.querySelector('.copy');
+  if (c) c.textContent = '¡COPIADO!';
+});
+
+// ---------- Primer arranque: descarga del motor de voz ----------
+function renderSetup(p: SetupProgress | null) {
+  const box = $('setup');
+  box.hidden = !p;
+  if (!p) { void refreshEngine(); return; }
+  box.classList.toggle('bad', !!p.error);
+  box.querySelector('.setup-txt')!.textContent = p.label;
+  (box.querySelector('.setup-bar i') as HTMLElement).style.width = p.total ? `${Math.round(((p.got ?? 0) / p.total) * 100)}%` : p.error ? '0' : '6%';
+  $('setup-retry').hidden = !p.error;
+  if (p.done) setTimeout(() => renderSetup(null), 2500);
+}
+api.on('setup', renderSetup);
+void api.invoke('setup:state').then(renderSetup);
+$('setup-retry').onclick = () => { renderSetup({ step: 'retry', label: 'Reintentando…' }); void api.invoke('setup:run'); };
+
+// ---------- Actualizaciones ----------
+interface UpdateInfo { version: string; state: 'available' | 'downloading' | 'ready' | 'portable'; url: string }
+function renderUpdate(u: UpdateInfo | null) {
+  const b = $<HTMLButtonElement>('tb-update');
+  b.hidden = !u;
+  if (!u) return;
+  b.textContent = u.state === 'ready' ? `⬆ v${u.version} lista · Reiniciar` : u.state === 'portable' ? `⬆ Nueva versión v${u.version}` : `⬇ Descargando v${u.version}…`;
+  b.disabled = u.state === 'downloading';
+  b.onclick = () => void api.invoke(u.state === 'ready' ? 'update:install' : 'update:open');
+}
+api.on('update', renderUpdate);
+void api.invoke('update:get').then(renderUpdate);
+
+// ---------- Cuota de Gemini ----------
+let provider = 'gemini';
+let lastUsage: Usage | null = null;
+function renderUsage(u: Usage | null) {
+  if (u) lastUsage = u;
+  const box = $('usage');
+  box.hidden = !lastUsage || provider !== 'gemini';
+  if (!lastUsage) return;
+  const { requests, limit, tokens, hidden } = lastUsage;
+  const pct = Math.min(100, (requests / Math.max(1, limit)) * 100);
+  box.classList.toggle('warn', pct >= 80);
+  box.querySelector('.usage-txt')!.innerHTML = `Gemini hoy: <b>${requests}</b> / ${limit}<small>${tokens >= 1000 ? (tokens / 1000).toFixed(1) + 'k' : tokens} tokens${hidden ? ` · ${hidden} datos ocultados` : ''}</small>`;
+  (box.querySelector('.usage-bar i') as HTMLElement).style.width = pct + '%';
+  box.title = 'Peticiones a Gemini desde la medianoche (hora del Pacífico), cuando se reinicia la cuota gratuita. Ajusta el límite en Ajustes.';
+}
+api.on('usage', renderUsage);
+void api.invoke('usage:get').then(renderUsage);
+
+// ---------- Calendario ----------
+let calEvents: UpcomingEvent[] = [];
+const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/** Evento en curso o que empieza en menos de 10 minutos. */
+const currentEvent = () => calEvents.find((e) => e.start - 600000 <= Date.now() && Date.now() < e.end);
+function renderCalendar() {
+  const line = $('cal-line');
+  const now = Date.now();
+  const next = calEvents.find((e) => e.end > now);
+  line.hidden = !next || running;
+  if (!next) return;
+  const mins = Math.round((next.start - now) / 60000);
+  const when = next.start <= now ? 'ahora' : mins < 60 ? `en ${mins} min` : hhmm(next.start);
+  line.innerHTML = `📅 <b>${esc(next.title)}</b> · ${when}${next.attendees.length ? ` · ${next.attendees.length} asistentes` : ''} <button class="link" id="cal-use">Usar como tema</button>`;
+  line.title = next.pending.length ? 'Pendiente de la última vez:\n• ' + next.pending.join('\n• ') : '';
+  $('cal-use').onclick = () => { topicInput.value = next.title; sendTopic(); };
+}
+api.on('calendar', (evs: UpcomingEvent[]) => { calEvents = evs; renderCalendar(); });
+api.on('calendar-use', (e: UpcomingEvent) => {
+  document.querySelector<HTMLButtonElement>('nav button[data-tab="live"]')?.click();
+  if (!running) { topicInput.value = e.title; sendTopic(); }
+});
+void api.invoke('calendar:upcoming').then((evs: UpcomingEvent[]) => { calEvents = evs; renderCalendar(); });
+setInterval(renderCalendar, 60000);
 
 // ---------- Tema de la reunión y ficha de contexto ----------
 // El tema es opcional: da contexto desde la primera frase. Se recuerda entre reuniones y se puede cambiar en cualquier momento.
@@ -342,6 +489,8 @@ async function showMeeting(id: string) {
   if (!m) { box.innerHTML = '<div class="empty"><p>Selecciona una reunión</p></div>'; return; }
   const t = (ms: number) => new Date(ms).toISOString().substring(14, 19);
   const busy = summarizing.has(id);
+  const ids = [...new Set(m.segments.filter((x) => x.source === 'other' && x.speaker).map((x) => x.speaker!))].sort((a, b) => a - b);
+  const who = (x: Segment) => whoName(x.source, x.speaker, m.speakers);
   // Reuniones anteriores con las que se relacionó (memoria entre sesiones)
   const all: Omit<Meeting, 'segments'>[] = m.relatedIds?.length ? await api.invoke('meetings:list') : [];
   const related = (m.relatedIds ?? []).map((rid) => all.find((x) => x.id === rid)).filter(Boolean) as Omit<Meeting, 'segments'>[];
@@ -363,11 +512,36 @@ async function showMeeting(id: string) {
       ${m.summary ? '<button class="ghost" id="d-copy-sum">Copiar resumen</button>' : ''}
       <button class="ghost danger" id="d-del">Eliminar</button>
     </div>
+    <div class="detail-actions export">
+      <span class="muted small">Exportar:</span>
+      <button class="ghost" data-exp="markdown">Markdown</button>
+      <button class="ghost" data-exp="pdf">PDF</button>
+      <button class="ghost" data-exp="email" title="Abre un borrador en tu programa de correo, dirigido a los asistentes del calendario">Correo</button>
+      <button class="ghost" data-exp="notion">Notion</button>
+      <span id="d-exp-msg" class="muted small"></span>
+    </div>
+    ${ids.length ? `<div class="people inline"><span class="muted small">Participantes:</span>${ids.map((n) => `<input class="person p${((n - 1) % 6) + 1}" data-n="${n}" maxlength="60" placeholder="Persona ${n}" value="${esc(m.speakers?.[n] ?? '')}" />`).join('')}</div>` : ''}
+    ${m.attendees?.length ? `<p class="muted small">📅 ${esc(m.event ?? 'Calendario')}: ${m.attendees.map((a) => esc(a.name)).join(', ')}</p>` : ''}
     ${related.length ? `<p class="related muted small">🔗 Continúa: ${related.map((r) => esc(r.topic || r.title)).join(' · ')}</p>` : ''}
     ${m.summary ? `<div class="summary">${md(m.summary)}</div>` : ''}
     ${memo}
     <h3 class="tr-title">Transcripción</h3>
-    <div class="captions">${m.segments.map((s) => `<div class="line ${s.source}"><span class="who">${s.source === 'me' ? 'Tú' : 'Otra persona'}<span class="ts">${t(s.t)}</span></span>${esc(s.text)}</div>`).join('') || '<div class="empty"><p>Sin transcripción.</p></div>'}</div>`;
+    <div class="captions">${m.segments.map((s) => `<div class="line ${s.source}${s.speaker ? ` p${((s.speaker - 1) % 6) + 1}` : ''}"><span class="who">${esc(who(s))}<span class="ts">${t(s.t)}</span></span>${esc(s.text)}${s.tr ? `<div class="tr">${esc(s.tr)}</div>` : ''}</div>`).join('') || '<div class="empty"><p>Sin transcripción.</p></div>'}</div>`;
+  box.querySelectorAll<HTMLInputElement>('input.person').forEach((i) => {
+    i.onchange = async () => { await api.invoke('meetings:speaker', id, Number(i.dataset.n), i.value); void showMeeting(id); };
+    i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
+  });
+  box.querySelectorAll<HTMLButtonElement>('[data-exp]').forEach((b) => {
+    b.onclick = async () => {
+      const kind = b.dataset.exp!;
+      const msg = $('d-exp-msg');
+      msg.textContent = kind === 'notion' ? 'Enviando a Notion…' : '';
+      try {
+        const out: string | null = await api.invoke(`export:${kind}`, id);
+        msg.textContent = kind === 'email' ? 'Borrador de correo abierto.' : kind === 'notion' ? 'Página creada en Notion ✓' : out ? `Guardado ✓ ${out}` : '';
+      } catch (e) { msg.textContent = ''; showError(String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+    };
+  });
   const sum = $<HTMLButtonElement>('d-sum');
   sum.onclick = async () => {
     sum.disabled = true; sum.textContent = 'Generando resumen…';
@@ -375,7 +549,7 @@ async function showMeeting(id: string) {
     void loadMeetings();
   };
   $('d-copy').onclick = () =>
-    void api.invoke('clipboard:copy', m.segments.map((s) => `[${t(s.t)}] ${s.source === 'me' ? 'Yo' : 'Otro'}: ${s.text}`).join('\n'));
+    void api.invoke('clipboard:copy', m.segments.map((s) => `[${t(s.t)}] ${s.source === 'me' ? 'Yo' : who(s)}: ${s.text}`).join('\n'));
   if (m.summary) $('d-copy-sum').onclick = () => void api.invoke('clipboard:copy', m.summary!);
   $('d-del').onclick = async () => {
     if (!confirm('¿Eliminar esta reunión y su transcripción? No se puede deshacer.')) return;
@@ -383,6 +557,43 @@ async function showMeeting(id: string) {
     box.innerHTML = '<div class="empty"><p>Selecciona una reunión</p></div>';
   };
 }
+
+// ---------- Buscar y preguntar en todas las reuniones ----------
+interface Hit { meetingId: string; title: string; startedAt: number; kind: string; t?: number; snippet: string }
+const kindLabel = (k: string) => (k === 'summary' ? 'resumen' : k === 'memory' ? 'memoria' : 'transcripción');
+const hitHtml = (h: Hit, n?: number) => `<button class="hit" data-id="${h.meetingId}">${n ? `<span class="n">${n}</span>` : ''}<b>${esc(h.title)}</b>
+  <small>${new Date(h.startedAt).toLocaleDateString()} · ${kindLabel(h.kind)}${h.t !== undefined ? ' · ' + new Date(h.t).toISOString().substring(14, 19) : ''}</small>
+  <span>${esc(h.snippet)}</span></button>`;
+function bindHits(box: HTMLElement) {
+  box.querySelectorAll<HTMLButtonElement>('.hit').forEach((b) => (b.onclick = () => { selectedId = b.dataset.id!; void loadMeetings(); }));
+}
+const searchQ = $<HTMLInputElement>('search-q');
+$('search-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = searchQ.value.trim();
+  if (!q) return;
+  const hits: Hit[] = await api.invoke('meetings:search', q);
+  const box = $('meeting-detail');
+  box.innerHTML = `<h2>Resultados para «${esc(q)}»</h2>` + (hits.length ? hits.map((h) => hitHtml(h)).join('') : '<div class="empty"><p>Sin resultados. Prueba con otras palabras o pulsa ✨ Preguntar.</p></div>');
+  bindHits(box);
+});
+$('ask-btn').onclick = async () => {
+  const q = searchQ.value.trim();
+  if (!q) { searchQ.focus(); return; }
+  const box = $('meeting-detail');
+  const btn = $<HTMLButtonElement>('ask-btn');
+  btn.disabled = true;
+  box.innerHTML = `<h2>${esc(q)}</h2><div class="thinking"><span>Buscando en tus reuniones…</span></div>`;
+  try {
+    const r: { answer: string; sources: Hit[] } = await api.invoke('meetings:ask', q);
+    box.innerHTML = `<h2>${esc(q)}</h2><div class="summary answer">${md(r.answer)}</div>` +
+      (r.sources.length ? `<h3 class="tr-title">Fuentes</h3>${r.sources.map((h, i) => hitHtml(h, i + 1)).join('')}` : '');
+    bindHits(box);
+  } catch (e) {
+    box.innerHTML = `<h2>${esc(q)}</h2>`;
+    showError(String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+  } finally { btn.disabled = false; }
+};
 
 // El resumen automático termina en segundo plano: se avisa y se refresca la lista
 api.on('summary-status', (e: { id: string; busy: boolean }) => {
@@ -402,7 +613,33 @@ async function loadSettings() {
     if (el.type === 'checkbox') el.checked = v as boolean; else el.value = String(v);
   }
   syncProvider();
+  renderCalState(await api.invoke('calendar:status'));
+  renderNotionState(await api.invoke('notion:status'));
 }
+function renderCalState(st: { has: boolean; error: string }) {
+  $('cal-state').textContent = st.error ? st.error : st.has ? '✓ Calendario conectado (enlace guardado cifrado).' : 'Sin calendario conectado.';
+  $('cal-state').className = 'key-state ' + (st.has && !st.error ? 'good' : 'muted');
+}
+function renderNotionState(has: boolean) {
+  $('notion-state').textContent = has ? '✓ Token de Notion guardado (cifrado).' : 'Sin token de Notion.';
+  $('notion-state').className = 'key-state ' + (has ? 'good' : 'muted');
+}
+$('cal-save').onclick = async () => {
+  const i = $<HTMLInputElement>('cal-url');
+  if (!i.value.trim()) { i.focus(); return; }
+  $('cal-state').textContent = 'Comprobando el calendario…';
+  const st = await api.invoke('calendar:setUrl', i.value.trim());
+  i.value = '';
+  renderCalState(st);
+};
+$('cal-clear').onclick = async () => renderCalState(await api.invoke('calendar:setUrl', ''));
+$('notion-save').onclick = async () => {
+  const i = $<HTMLInputElement>('notion-token');
+  if (!i.value.trim()) { i.focus(); return; }
+  renderNotionState(await api.invoke('notion:setToken', i.value.trim()));
+  i.value = '';
+};
+$('notion-clear').onclick = async () => renderNotionState(await api.invoke('notion:setToken', ''));
 (form.elements.namedItem('glassOpacity') as HTMLInputElement | null)?.addEventListener('input', (e) => applyTint(Number((e.target as HTMLInputElement).value))); // vista previa en vivo
 form.addEventListener('submit', async (e) => {
   e.preventDefault();

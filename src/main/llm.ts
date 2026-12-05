@@ -1,17 +1,14 @@
-import type { Followup, Meeting, Settings } from '../shared';
+import type { Attendee, Followup, Meeting, Settings } from '../shared';
 import { generate, type Msg } from './ai';
+import { currentTurn, detectLang, partialStrings, speakerName, type TurnSeg } from './text';
+
+export { currentTurn };
 
 const REPLIES_SCHEMA = {
   type: 'object',
   properties: { replies: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 2 } },
   required: ['replies'],
 };
-
-const ES_WORDS = /\b(el|la|los|las|de|que|y|en|un|una|por|para|con|es|está|qué|cómo|cuándo|pero|como|si|muy|ya|me|te|se|lo|al|del|esto|eso|puedes|podrías|quería|gracias|hola)\b|[¿¡ñáéíóú]/gi;
-const EN_WORDS = /\b(the|and|to|of|is|that|you|for|with|are|this|it|we|what|how|when|your|can|could|would|about|have|do|i|my|thanks|hi|hello|please)\b/gi;
-/** Idioma (es/en) de un texto, por frecuencia de palabras comunes. */
-export const detectLang = (t: string): 'es' | 'en' =>
-  (t.match(ES_WORDS) ?? []).length >= (t.match(EN_WORDS) ?? []).length ? 'es' : 'en';
 
 // El prompt se escribe en el idioma de la otra persona: así el modelo responde en ese mismo idioma.
 // Cada idioma lleva un ejemplo (de un tema ajeno a la reunión) para fijar el formato; las reglas obligan a CONTESTAR lo que se preguntó.
@@ -50,56 +47,17 @@ const T = {
   },
 };
 
-/** Extrae las respuestas de un JSON {"replies":[...]} aún incompleto (streaming), incluida la que se está escribiendo. */
-function partialReplies(text: string): string[] {
-  const out: string[] = [];
-  let k = text.indexOf('[');
-  if (k < 0) return out;
-  k++;
-  while (k < text.length) {
-    const q = text.indexOf('"', k);
-    if (q < 0) break;
-    let j = q + 1, str = '', closed = false;
-    while (j < text.length) {
-      const c = text[j];
-      if (c === '\\') {
-        const n = text[j + 1];
-        if (n === undefined) break;
-        if (n === 'u') { str += String.fromCharCode(parseInt(text.slice(j + 2, j + 6), 16) || 63); j += 6; continue; }
-        str += n === 'n' || n === 't' ? ' ' : n; j += 2; continue;
-      }
-      if (c === '"') { closed = true; break; }
-      str += c; j++;
-    }
-    out.push(str.trim());
-    if (!closed) break;
-    k = j + 1;
-  }
-  return out.filter(Boolean).slice(0, 2);
-}
-
-/** Pausa que separa dos intervenciones de la otra persona: tras ella, lo anterior es contexto y no "lo que acaba de decir". */
-const TURN_GAP_MS = 2500;
-
-/** Turno actual de la otra persona: sus fragmentos seguidos (sin pausas largas) desde tu última intervención con
- *  contenido (4+ palabras). Un "sí", "ajá" o un ruido transcrito no cortan el turno; una pausa de más de 2.5 s, sí.
- *  Devuelve también dónde empieza, para pasar lo anterior como contexto. */
-export function currentTurn(transcript: { source: string; text: string; start?: number; end?: number }[]): { texts: string[]; start: number } {
-  const texts: string[] = [];
-  let nextStart: number | undefined;
-  let i = transcript.length - 1;
-  for (; i >= 0; i--) {
-    const x = transcript[i];
-    if (x.source === 'me') { if (x.text.trim().split(/\s+/).length >= 4) break; continue; }
-    if (texts.length && nextStart !== undefined && x.end !== undefined && nextStart - x.end > TURN_GAP_MS) break;
-    texts.unshift(x.text);
-    nextStart = x.start;
-  }
-  return { texts, start: i + 1 };
-}
-
 // ---------- Ficha de la reunión (memoria del contexto) ----------
-export interface MeetingCtx { topic?: string; brief?: string; /** pendientes y notas de reuniones anteriores relacionadas */ history?: string }
+export interface MeetingCtx {
+  topic?: string;
+  brief?: string;
+  /** pendientes y notas de reuniones anteriores relacionadas */
+  history?: string;
+  /** nombres que el usuario dio a cada participante ("1" → "Juan") */
+  names?: Record<string, string>;
+  /** asistentes del evento del calendario */
+  attendees?: Attendee[];
+}
 
 const BRIEF_SYSTEM =
   'Mantienes la FICHA de una reunión en curso para que otro asistente entienda de qué se habla y sugiera respuestas coherentes con la conversación.\n' +
@@ -115,10 +73,11 @@ const BRIEF_SYSTEM =
   '- Conserva lo útil de la ficha anterior y actualízala con lo nuevo. Máximo 8 términos y 900 caracteres en total. No inventes datos.';
 
 /** Actualiza la ficha con lo dicho desde la última vez. Si la búsqueda en Google no está disponible, se hace sin ella. */
-export async function updateBrief(s: Settings, ctx: MeetingCtx, recent: { source: string; text: string }[]): Promise<string> {
-  const lines = recent.map((x) => `${x.source === 'me' ? 'Yo' : 'Otra persona'}: ${x.text}`).join('\n').slice(-4000);
+export async function updateBrief(s: Settings, ctx: MeetingCtx, recent: TurnSeg[]): Promise<string> {
+  const lines = recent.map((x) => `${speakerName(x, ctx.names)}: ${x.text}`).join('\n').slice(-4000);
   const user =
     `Tema indicado por el usuario: ${ctx.topic || '(no indicado)'}\n` +
+    (ctx.attendees?.length ? `Asistentes (calendario): ${ctx.attendees.map((a) => a.name).join(', ')}\n` : '') +
     (ctx.history ? `\nReuniones anteriores relacionadas (para dar continuidad; incluye en PENDIENTE lo que siga abierto):\n${ctx.history}\n` : '') +
     (s.userContext ? `Sobre el usuario: ${s.userContext}\n` : '') +
     `\nFicha anterior:\n${ctx.brief || '(ninguna todavía)'}\n\nTranscripción reciente:\n${lines || '(aún no se ha hablado)'}\n\nDevuelve la ficha actualizada.`;
@@ -142,21 +101,23 @@ export function briefTerms(brief: string): string[] {
 /** Emite la lista parcial de sugerencias mientras el modelo escribe (streaming). */
 export async function suggest(
   s: Settings,
-  transcript: { source: string; text: string; start?: number; end?: number }[],
+  transcript: TurnSeg[],
   ctx: MeetingCtx,
   onUpdate: (items: string[]) => void,
   signal: AbortSignal,
 ) {
-  const { texts: turn, start } = currentTurn(transcript);
+  const { texts: turn, start, speaker } = currentTurn(transcript);
   if (!turn.length) return;
   let said = turn.join(' ');
   if (said.length > 450) said = '…' + said.slice(-450);
   const t = T[detectLang(said)];
   // Más historial que antes (24 intervenciones, ~3000 caracteres): el hilo de la reunión importa para no salirse del tema
   const prior = transcript.slice(0, start).slice(-24);
-  let convo = prior.map((x) => `${x.source === 'me' ? t.me : t.other}: ${x.text}`).join('\n');
+  let convo = prior.map((x) => `${speakerName(x, ctx.names, t.me, t.other)}: ${x.text}`).join('\n');
+  // con varios participantes, se indica quién hizo la pregunta (la respuesta se dirige a esa persona)
+  const who = speaker ? speakerName({ source: 'other', speaker }, ctx.names, t.me, t.other) : '';
   if (convo.length > 3000) convo = '…' + convo.slice(-3000);
-  const userMsg = (q: string, hist = '') => `${hist ? `${t.ctx}:\n${hist}\n\n` : ''}${t.said}:\n"${q}"\n\n${t.ask}`;
+  const userMsg = (q: string, hist = '', by = '') => `${hist ? `${t.ctx}:\n${hist}\n\n` : ''}${t.said}${by ? ` (${by})` : ''}:\n"${q}"\n\n${t.ask}`;
   const system = t.sys + (s.userContext ? `\n${t.about}: ${s.userContext}` : '') +
     (ctx.topic ? `\n\n${t.topic}: ${ctx.topic}` : '') +
     (ctx.brief ? `\n\n${t.brief}:\n${ctx.brief}` : '') +
@@ -164,7 +125,7 @@ export async function suggest(
   const messages: Msg[] = [
     { role: 'user', content: userMsg(t.shot.q) },
     { role: 'assistant', content: JSON.stringify({ replies: t.shot.a }) },
-    { role: 'user', content: userMsg(said, convo) },
+    { role: 'user', content: userMsg(said, convo, who) },
   ];
   const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const example = new Set(t.shot.a.map(norm));
@@ -173,7 +134,7 @@ export async function suggest(
   for await (const tok of generate(s, { kind: 'suggest', system, messages, maxTokens: 220, jsonSchema: REPLIES_SCHEMA }, signal)) {
     text += tok;
     // si el modelo copia el ejemplo del prompt en vez de contestar, esa respuesta se descarta
-    onUpdate(partialReplies(text).filter((x) => !example.has(norm(x))));
+    onUpdate(partialStrings(text).filter((x) => !example.has(norm(x))));
   }
 }
 
@@ -208,11 +169,12 @@ const SUMMARY_SYSTEM =
 
 /** Resume la reunión y extrae la memoria para las siguientes. `prior`: reuniones anteriores relacionadas, para dar continuidad. */
 export async function summarize(s: Settings, m: Meeting, prior: Omit<Meeting, 'segments'>[] = [], history = ''): Promise<{ summary: string; followup?: Followup }> {
-  let tr = m.segments.map((x) => `${x.source === 'me' ? 'Yo' : 'Otro'}: ${x.text}`).join('\n');
+  let tr = m.segments.map((x) => `${speakerName(x, m.speakers, 'Yo', 'Otro')}: ${x.text}`).join('\n');
   const limit = s.llmProvider === 'gemini' ? 400000 : 14000; // Gemini admite reuniones enteras; la IA local, ~8k tokens
   if (tr.length > limit) tr = tr.slice(0, limit * 0.4) + '\n[...]\n' + tr.slice(-limit * 0.6);
   const system = SUMMARY_SYSTEM +
     (m.topic ? `\nTema de la reunión: ${m.topic}` : '') +
+    (m.attendees?.length ? `\nAsistentes según el calendario: ${m.attendees.map((a) => a.name).join(', ')}. Si la conversación deja claro quién es cada "Persona N" (p. ej., alguien la llama por su nombre), usa su nombre.` : '') +
     (m.brief ? `\nFicha de la reunión (úsala para interpretar bien los términos y escribir bien los nombres propios):\n${m.brief}` : '') +
     (s.userContext ? `\nSobre el usuario: ${s.userContext}` : '');
   const user =
@@ -230,4 +192,37 @@ export async function summarize(s: Settings, m: Meeting, prior: Omit<Meeting, 's
   } catch {
     return { summary: out.trim() }; // el modelo no devolvió JSON válido: al menos se guarda el texto
   }
+}
+
+// ---------- Traducción en vivo ----------
+const TR_SCHEMA = { type: 'object', properties: { t: { type: 'array', items: { type: 'string' } } }, required: ['t'] };
+
+/** Traduce varias frases de una vez (una sola petición para varias líneas: ahorra cuota). Mantiene nombres propios. */
+export async function translate(s: Settings, texts: string[], to: 'es' | 'en', glossary: string[] = [], signal?: AbortSignal): Promise<string[]> {
+  const lang = to === 'es' ? 'español' : 'inglés';
+  const system =
+    `Traduces subtítulos de una reunión en vivo al ${lang}. Traducción natural y fiel, como se habla; no resumas ni añadas nada. ` +
+    'Conserva nombres propios, productos y términos técnicos tal cual' + (glossary.length ? ` (${glossary.join(', ')})` : '') + '. ' +
+    'Devuelve JSON {"t": [...]} con una traducción por cada frase, en el mismo orden.';
+  let out = '';
+  const user = texts.map((x, i) => `${i + 1}. ${x}`).join('\n');
+  for await (const tok of generate(s, { kind: 'translate', system, messages: [{ role: 'user', content: user }], maxTokens: 120 + texts.join(' ').length, jsonSchema: TR_SCHEMA }, signal)) out += tok;
+  const arr = partialStrings(out, texts.length);
+  return texts.map((_, i) => arr[i] ?? '');
+}
+
+// ---------- Preguntar a tus reuniones ----------
+const ASK_SYSTEM =
+  'Respondes preguntas del usuario ("Yo") sobre SUS reuniones pasadas, usando SOLO los fragmentos que se te dan (transcripciones, ' +
+  'resúmenes y notas). Reglas:\n' +
+  '- Responde en el idioma de la pregunta, de forma directa y breve (2-6 frases o viñetas).\n' +
+  '- Cita las fuentes con su número entre corchetes, p. ej. [2], justo después de cada dato.\n' +
+  '- Si los fragmentos no contienen la respuesta, dilo claramente ("No lo encuentro en tus reuniones") y sugiere qué buscar. No inventes.\n' +
+  '- Si hay datos contradictorios entre reuniones, indica el más reciente y menciona el cambio.';
+
+export async function ask(s: Settings, question: string, context: string): Promise<string> {
+  let out = '';
+  const user = `Fragmentos de mis reuniones:\n\n${context}\nPregunta: ${question}`;
+  for await (const tok of generate(s, { kind: 'ask', system: ASK_SYSTEM, messages: [{ role: 'user', content: user }], maxTokens: 900 })) out += tok;
+  return out.trim();
 }

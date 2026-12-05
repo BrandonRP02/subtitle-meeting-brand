@@ -85,6 +85,7 @@ export class Whisper {
     this.proc.stderr?.on('data', sniff);
     this.proc.stdout?.on('data', sniff);
     this.proc.on('exit', () => (this.proc = undefined));
+    this.proc.on('error', () => (this.proc = undefined)); // el bucle de abajo informa "no arrancó a tiempo"
 
     for (let i = 0; i < 160; i++) {
       if (await this.alive()) return;

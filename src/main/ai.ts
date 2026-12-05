@@ -4,6 +4,8 @@
 import { net } from 'electron';
 import type { Settings } from '../shared';
 import { getGeminiKey } from './store';
+import type { Redactor } from './privacy';
+import { addTokens, recordGemini } from './usage';
 
 // Las peticiones a Google salen por la pila de red de Chromium (net.fetch): mantiene la conexión abierta mucho más tiempo
 // que la de Node (que la cierra a los ~4 s), así cada sugerencia no vuelve a pagar la negociación TLS (~150-300 ms).
@@ -11,8 +13,9 @@ const gfetch = (url: string, init: RequestInit) => net.fetch(url, init);
 
 export interface Msg { role: 'user' | 'assistant'; content: string }
 export interface GenReq {
-  /** suggest: sugerencias (rápido) · summary: resumen final · brief: ficha de la reunión en segundo plano */
-  kind: 'suggest' | 'summary' | 'brief';
+  /** suggest: sugerencias (rápido) · summary: resumen final · brief: ficha de la reunión en segundo plano ·
+   *  ask: preguntas sobre tus reuniones · translate: traducción en vivo */
+  kind: 'suggest' | 'summary' | 'brief' | 'ask' | 'translate';
   system: string;
   messages: Msg[];
   maxTokens: number;
@@ -35,6 +38,10 @@ export const onAiNotice = (fn: (m: string) => void) => { notice = fn; };
 export let usedOllama = false;
 export const resetUsage = () => { usedOllama = false; };
 
+/** Ocultación de datos sensibles antes de enviar texto a Google (lo configura main.ts según los ajustes). */
+let redactor: Redactor | null = null;
+export const setRedactor = (r: Redactor | null) => { redactor = r; };
+
 // =====================================================================
 // Ollama (local)
 // =====================================================================
@@ -52,7 +59,7 @@ const SUGGEST_CTX = 2048;
 async function* ollama(s: Settings, req: GenReq, signal?: AbortSignal) {
   usedOllama = true;
   const messages = [{ role: 'system', content: req.system }, ...req.messages];
-  const options = req.kind === 'summary'
+  const options = req.kind === 'summary' || req.kind === 'ask'
     ? { num_ctx: 8192, num_predict: req.maxTokens, temperature: 0.3 }
     : { num_ctx: SUGGEST_CTX, num_predict: req.maxTokens, temperature: 0.4, top_p: 0.9, repeat_penalty: 1.1 };
   const r = await fetch(`${s.ollamaUrl}/api/chat`, {
@@ -106,7 +113,7 @@ const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 // Compatibilidad aprendida en tiempo de ejecución (la API ha cambiado nombres de campos entre versiones de modelo)
 const compat: Record<string, { schemaField: 'responseJsonSchema' | 'responseSchema'; thinking: boolean; search: boolean }> = {};
 let blockedUntil = 0;   // tras un 429 (cuota agotada) no se insiste hasta que pase el tiempo indicado
-let lastCall = 0;
+let lastSuggest = 0;    // las sugerencias se espacian entre sí (límite por minuto del plan gratuito)
 
 /** Esquema en el formato antiguo (responseSchema, tipos en mayúsculas), por si el modelo no acepta responseJsonSchema. */
 function legacySchema(x: any): any {
@@ -138,7 +145,7 @@ async function* gemini(s: Settings, key: string, req: GenReq, signal?: AbortSign
   const c = (compat[model] ??= { schemaField: 'responseJsonSchema', thinking: true, search: true });
   const generationConfig: Record<string, unknown> = { maxOutputTokens: req.maxTokens };
   // Las sugerencias necesitan rapidez: razonamiento mínimo. El resumen puede pensar un poco más.
-  if (c.thinking) generationConfig.thinkingConfig = { thinkingLevel: req.kind === 'suggest' ? 'MINIMAL' : 'LOW' };
+  if (c.thinking) generationConfig.thinkingConfig = { thinkingLevel: req.kind === 'suggest' || req.kind === 'translate' ? 'MINIMAL' : 'LOW' };
   if (req.jsonSchema) {
     generationConfig.responseMimeType = 'application/json';
     generationConfig[c.schemaField] = c.schemaField === 'responseSchema' ? legacySchema(req.jsonSchema) : req.jsonSchema;
@@ -149,7 +156,7 @@ async function* gemini(s: Settings, key: string, req: GenReq, signal?: AbortSign
     generationConfig,
     ...(req.search && c.search ? { tools: [{ googleSearch: {} }] } : {}),
   };
-  lastCall = Date.now();
+  if (req.kind === 'suggest') lastSuggest = Date.now();
   const r = await gfetch(`${GEMINI}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
     method: 'POST', signal,
     headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
@@ -171,6 +178,8 @@ async function* gemini(s: Settings, key: string, req: GenReq, signal?: AbortSign
     }
     throw geminiError(r.status, t);
   }
+  recordGemini();
+  let tokens = 0;
   // Respuesta en streaming (Server-Sent Events): líneas "data: {json}"
   const dec = new TextDecoder();
   let buf = '';
@@ -183,11 +192,13 @@ async function* gemini(s: Settings, key: string, req: GenReq, signal?: AbortSign
       if (!line.startsWith('data:')) continue;
       const j = JSON.parse(line.slice(5));
       if (j.promptFeedback?.blockReason) throw new AiError(`Gemini bloqueó la petición (${j.promptFeedback.blockReason}).`, 400);
+      if (j.usageMetadata?.totalTokenCount) tokens = j.usageMetadata.totalTokenCount; // acumulado: vale el último
       const parts: { text?: string; thought?: boolean }[] = j.candidates?.[0]?.content?.parts ?? [];
       const text = parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('');
       if (text) yield text;
     }
   }
+  addTokens(tokens);
 }
 
 /** Comprueba la clave y el modelo de Gemini sin gastar cuota de generación (consulta la ficha del modelo). */
@@ -255,8 +266,20 @@ export async function* generate(s: Settings, req: GenReq, signal?: AbortSignal):
     notice(`${why} Mientras tanto se usa la IA local.`);
     return true;
   };
-  const local = () => withTimeout(ollama, s, req, signal, req.kind === 'summary' ? 180000 : 30000, 'La IA local');
-  const remote = (key: string) => withTimeout((ss, rr, sg) => gemini(ss, key, rr, sg), s, req, signal, req.kind === 'summary' ? 60000 : req.kind === 'brief' ? 25000 : 8000, 'Gemini');
+  const local = () => withTimeout(ollama, s, req, signal, req.kind === 'summary' || req.kind === 'ask' ? 180000 : 30000, 'La IA local');
+  const LIMIT = { summary: 60000, ask: 30000, brief: 25000, suggest: 8000, translate: 8000 } as const;
+  // Privacidad: a Google se envía el texto con los datos sensibles sustituidos por marcadores; aquí se restauran
+  const red = redactor;
+  const sent: GenReq = red ? { ...req, system: red.redact(req.system), messages: req.messages.map((m) => ({ ...m, content: red.redact(m.content) })) } : req;
+  async function* remote(key: string): AsyncGenerator<string> {
+    const back = red?.streamRestorer();
+    for await (const t of withTimeout((ss, rr, sg) => gemini(ss, key, rr, sg), s, sent, signal, LIMIT[req.kind], 'Gemini')) {
+      const out = back ? back.push(t) : t;
+      if (out) yield out;
+    }
+    const rest = back?.flush();
+    if (rest) yield rest;
+  }
 
   const key = getGeminiKey();
   if (!key) {
@@ -268,7 +291,7 @@ export async function* generate(s: Settings, req: GenReq, signal?: AbortSignal):
     throw new AiError(`Límite gratuito de Gemini alcanzado. Vuelve a estar disponible en ~${Math.ceil((blockedUntil - Date.now()) / 1000)} s.`, 429);
   }
   // Plan gratuito: separa un poco las peticiones de sugerencias para no agotar el límite por minuto
-  if (req.kind === 'suggest') { const wait = 1500 - (Date.now() - lastCall); if (wait > 0) await sleep(wait, signal); }
+  if (req.kind === 'suggest') { const wait = 1500 - (Date.now() - lastSuggest); if (wait > 0) await sleep(wait, signal); }
 
   let produced = false;
   try {

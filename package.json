@@ -1,7 +1,7 @@
 {
   "name": "subtitle-copilot",
   "productName": "Subtitle Copilot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Copiloto de reuniones para Windows: subtítulos en vivo (ES/EN) con Whisper local en GPU, sugerencias de respuesta y resúmenes con memoria entre sesiones (Google Gemini o IA local).",
   "author": "BrandonRP02",
   "license": "MIT",
@@ -26,8 +26,11 @@
     "start": "node build.mjs && electron .",
     "setup": "node scripts/setup.mjs",
     "typecheck": "tsc --noEmit",
-    "dist": "node build.mjs --prod && electron-builder --win && node scripts/after-dist.mjs",
-    "icons": "node scripts/make-icons.mjs"
+    "dist": "node build.mjs --prod && electron-builder --win --publish never && node scripts/after-dist.mjs",
+    "icons": "node scripts/make-icons.mjs",
+    "test": "node scripts/test.mjs",
+    "release": "node build.mjs --prod && electron-builder --win --publish always",
+    "check": "tsc --noEmit && node scripts/test.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
@@ -39,6 +42,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "ollama": "^0.6.4"
   },
   "build": {
@@ -52,20 +56,6 @@
       "!dist/**/*.map",
       "build/icon.ico",
       "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "resources/whisper",
-        "to": "resources/whisper"
-      },
-      {
-        "from": "resources/models",
-        "to": "resources/models",
-        "filter": [
-          "ggml-large-v3-turbo-q5_0.bin",
-          "ggml-silero-v5.1.2.bin"
-        ]
-      }
     ],
     "win": {
       "target": [
@@ -86,13 +76,21 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "shortcutName": "Subtitle Copilot",
-      "differentialPackage": false
+      "differentialPackage": true
     },
     "compression": "normal",
     "electronLanguages": [
       "es",
       "es-419",
       "en-US"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "BrandonRP02",
+        "repo": "subtitle-meeting-brand",
+        "releaseType": "release"
+      }
     ]
   }
 }

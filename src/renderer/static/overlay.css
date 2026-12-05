@@ -13,3 +13,5 @@ html, body { margin: 0; background: transparent; font-family: "Segoe UI Variable
 .sug button:hover { background: linear-gradient(135deg, rgba(34,211,238,.35), rgba(59,130,246,.2)); border-color: rgba(103,232,249,.7); transform: translateX(3px); }
 .sug button.copied { background: rgba(74,222,128,.3); border-color: #4ade80; }
 .sug.stale { opacity: .55; transition: opacity .2s; }
+
+#cap .tr { display: block; font-size: .72em; font-style: italic; opacity: .85; margin-top: 2px; }

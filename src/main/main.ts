@@ -1,14 +1,26 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, screen, session, shell, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, Notification, screen, session, shell, type Rectangle } from 'electron';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
-import type { CaptionEvent, EngineStatus, Meeting, Settings, Source } from '../shared';
+import type { CaptionEvent, EngineStatus, Meeting, Settings, SetupProgress, Source, UpcomingEvent, Usage } from '../shared';
 import { Whisper, whisperExe, whisperModelPath } from './whisper';
-import { briefTerms, currentTurn, suggest, summarize, updateBrief } from './llm';
-import { checkGemini, ollamaModels, onAiNotice, resetUsage, unloadOllama, usedOllama, warmGemini, warmupOllama } from './ai';
+import { ask, briefTerms, currentTurn, suggest, summarize, translate, updateBrief } from './llm';
+import { checkGemini, ollamaModels, onAiNotice, resetUsage, setRedactor, unloadOllama, usedOllama, warmGemini, warmupOllama } from './ai';
 import { historyText, relatedMeetings } from './memory';
-import { deleteMeeting, geminiKeySource, getGeminiKey, getMeeting, listMeetings, loadSettings, saveMeeting, saveSettings, setGeminiKey } from './store';
+import { allMeetings, deleteMeeting, geminiKeySource, getGeminiKey, getMeeting, getSecret, listMeetings, loadSettings, resPath, saveMeeting, saveSettings, setGeminiKey, setSecret } from './store';
+import { applyGlossary as fixTerms, detectLang, near, suggestionRead, words } from './text';
+import { SpeakerTracker, voiceprint } from './speakers';
+import { Redactor } from './privacy';
+import { flushUsage, onUsage, usageToday } from './usage';
+import { FullscreenWatch } from './fullscreen';
+import { CalendarService } from './calendar';
+import type { CalEvent } from './ics';
+import { askContext, chunkMeetings, recentChunks, search } from './search';
+import { exportEmail, exportMarkdown, exportNotion, exportPdf } from './export';
+import { CPU_MODEL, GPU_MODEL, hasNvidia, runSetup, VAD_MODEL } from './setup';
+import { installUpdate, startUpdater, type UpdateInfo } from './updater';
 
 let win: BrowserWindow | null = null;
 let overlay: BrowserWindow | null = null;
@@ -25,6 +37,12 @@ let keepAlive: NodeJS.Timeout | null = null; // mantiene abierta la conexión co
 let shown: string[] = [];             // sugerencias que se ven ahora en pantalla
 let readBuf = '';                    // lo que has dicho (finales) desde que apareció la tanda actual
 const lastText: Record<Source, string> = { other: '', me: '' }; // contexto para Whisper (mejora nombres y continuidad)
+const speakers = new SpeakerTracker();  // identificación de participantes por la voz
+const redactor = new Redactor({ pii: true, terms: [] });
+let fullscreen: FullscreenWatch | null = null;
+let calendar: CalendarService | null = null;
+let updateInfo: UpdateInfo | null = null;
+let setupState: SetupProgress | null = null; // descarga del motor de voz en curso (primer arranque)
 
 // ---------- Ventanas ----------
 let mini = false;
@@ -50,8 +68,11 @@ type Backdrop = { url: string; dx: number; dy: number; dw: number; dh: number };
 let lastBackdrop: Backdrop | null = null;
 let capturing = false;
 
+/** Con un juego o una app a pantalla completa no se captura el escritorio (competiría con ella por la GPU). */
+const fullscreenPause = () => settings.pauseOnFullscreen && !!fullscreen?.active;
+
 async function captureBackdrop() {
-  if (!win || win.isDestroyed() || capturing || settings.lowPower || win.isMinimized() || !win.isVisible()) return;
+  if (!win || win.isDestroyed() || capturing || settings.lowPower || fullscreenPause() || win.isMinimized() || !win.isVisible()) return;
   capturing = true;
   try {
     const disp = screen.getDisplayMatching(win.getBounds());
@@ -188,6 +209,36 @@ async function engineStatus(): Promise<EngineStatus> {
   };
 }
 
+// ---------- Primer arranque: descarga del motor de voz ----------
+/** Qué falta para transcribir (el instalador ya no incluye el motor ni los modelos: se descargan una vez). */
+async function setupPlan() {
+  const needBinary = !existsSync(whisperExe());
+  const needVad = !existsSync(resPath('models', VAD_MODEL));
+  let needModel: string | null = existsSync(whisperModelPath(settings)) ? null : settings.whisperModel;
+  const gpu = await hasNvidia();
+  // Sin GPU NVIDIA, el modelo grande iría lento: se usa uno más pequeño (si el usuario no eligió otro a mano)
+  if (needModel === GPU_MODEL && !gpu) {
+    settings.whisperModel = CPU_MODEL;
+    settings.whisperThreads = Math.max(2, Math.min(6, Math.floor(os.cpus().length / 2)));
+    saveSettings(settings);
+    needModel = existsSync(whisperModelPath(settings)) ? null : CPU_MODEL;
+  }
+  return { gpu, needBinary, needVad, needModel };
+}
+
+let setupRun: Promise<void> | null = null;
+function startSetup(): Promise<void> {
+  if (setupRun) return setupRun;
+  setupRun = (async () => {
+    const plan = await setupPlan();
+    if (!plan.needBinary && !plan.needModel && !plan.needVad) return;
+    await runSetup(plan, (p) => { setupState = p.done ? null : p; send('setup', p); });
+  })()
+    .catch((e) => { const p = { step: 'error', label: `No se pudo descargar el motor de voz: ${e instanceof Error ? e.message : e}`, error: String(e) }; setupState = p; send('setup', p); })
+    .finally(() => { setupRun = null; });
+  return setupRun;
+}
+
 /** Baja la prioridad de CPU de Ollama para que la reunión no deje lento el resto del PC (la inferencia va por GPU). */
 function lowerOllamaPriority() {
   execFile('powershell', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command',
@@ -196,7 +247,8 @@ function lowerOllamaPriority() {
 
 async function ensureOllama() {
   if (await ollamaModels(settings)) return;
-  try { spawn('ollama', ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { /* no instalado */ }
+  // sin Ollama instalado, spawn emite 'error' de forma asíncrona: sin este manejador, Electron mostraría un diálogo de error
+  try { const p = spawn('ollama', ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); p.unref(); } catch { /* no instalado */ }
   for (let i = 0; i < 20; i++) {
     if (await ollamaModels(settings)) return;
     await new Promise((r) => setTimeout(r, 500));
@@ -209,9 +261,6 @@ async function ensureOllama() {
 interface OtherSeg { t0: number; t1: number; text: string; wait: Promise<void>; done: () => void }
 const otherSegs = new Map<string, OtherSeg>();
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const words = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
-/** Palabras iguales o casi iguales (misma raíz): la transcripción del eco no sale idéntica a la del sistema. */
-const near = (a: string, b: string) => a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 4) === b.slice(0, 4));
 
 function trackOther(id: string, t0: number, t1: number): OtherSeg {
   let o = otherSegs.get(id);
@@ -242,21 +291,22 @@ async function isEcho(text: string, t0: number, t1: number) {
 }
 
 // ---------- Sugerencias ----------
-/** ¿Lo que has dicho cubre esta sugerencia hasta su última palabra? Compara en orden y con tolerancia (la transcripción
- *  de tu lectura no sale idéntica al texto). Así las sugerencias solo se quitan cuando terminas de leerlas. */
-function suggestionRead(sug: string, spoken: string): boolean {
-  const sw = words(sug), uw = words(spoken);
-  if (sw.length < 2 || !uw.length) return false;
-  const matched: boolean[] = [];
-  let j = 0;
-  for (const w of sw) {
-    let hit = false;
-    for (let k = j; k < uw.length; k++) if (near(w, uw[k])) { hit = true; j = k + 1; break; }
-    matched.push(hit);
+// Las sugerencias solo se quitan cuando terminas de leerlas (suggestionRead, en text.ts).
+
+/** Copia la sugerencia n (0 o 1) al portapapeles: atajos Ctrl+Alt+1 / Ctrl+Alt+2 desde cualquier app. */
+function copySuggestion(n: number) {
+  const t = shown[n];
+  if (!t) return;
+  clipboard.writeText(t);
+  send('sug-copied', n);
+}
+const SHORTCUTS = ['CommandOrControl+Alt+1', 'CommandOrControl+Alt+2'];
+/** Los atajos globales solo existen durante una reunión (fuera de ella no se le quitan teclas a otras apps). */
+function setShortcuts(on: boolean) {
+  for (const [i, acc] of SHORTCUTS.entries()) {
+    if (!on) { if (globalShortcut.isRegistered(acc)) globalShortcut.unregister(acc); continue; }
+    try { if (!globalShortcut.isRegistered(acc)) globalShortcut.register(acc, () => copySuggestion(i)); } catch { /* ocupado por otra app */ }
   }
-  const ratio = matched.filter(Boolean).length / sw.length;
-  const lastOk = matched[sw.length - 1] || (sw.length >= 5 && matched[sw.length - 2]); // tolera que Whisper pierda la última palabra
-  return ratio >= 0.75 && lastOk;
 }
 
 function clearShown(forId: string) {
@@ -304,7 +354,7 @@ function refreshBrief(force = false) {
   const m = meeting;
   const upto = m.segments.length;
   const recent = m.segments.slice(Math.max(0, briefIdx - 4), upto).slice(-40); // lo nuevo + un poco de solape
-  void updateBrief(settings, { topic: meetingTopic, brief, history }, recent)
+  void updateBrief(settings, { ...liveCtx(), history }, recent)
     .then((b) => {
       if (!b || meeting !== m) return;
       brief = b; terms = briefTerms(b);
@@ -329,18 +379,43 @@ function loadHistory() {
 /** Términos con su forma correcta: los del glosario de la ficha y las palabras con mayúscula del tema que escribiste. */
 const knownTerms = () => [...new Set([...terms, ...(meetingTopic.match(/\b\p{Lu}[\p{L}\p{N}]{3,}\b/gu) ?? [])])];
 
-/** Corrige en el texto transcrito las variantes de los términos conocidos: Whisper suele escribir "anti-gravity",
- *  "anti gravity" o "antigravity" en lugar de "Antigravity". Solo términos de 5+ letras, para no tocar palabras comunes. */
-function applyGlossary(text: string): string {
-  let out = text;
-  for (const term of knownTerms()) {
-    const letters = term.replace(/[^\p{L}\p{N}]/gu, '');
-    if (letters.length < 5) continue;
-    // cada letra del término, permitiendo un guion o espacio entre ellas; sin distinguir mayúsculas
-    const pattern = [...letters].map((ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\-]?');
-    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, 'giu'), term);
-  }
-  return out;
+/** Contexto de la reunión en curso para la IA: tema, ficha, nombres de los participantes y asistentes del calendario. */
+const liveCtx = () => ({ topic: meetingTopic, brief, names: meeting?.speakers, attendees: meeting?.attendees });
+
+/** Qué datos se ocultan a Google: los ajustes de privacidad + (opcional) los nombres de los participantes. */
+function syncRedactor() {
+  const extra = settings.redactNames ? [...Object.values(meeting?.speakers ?? {}), ...(meeting?.attendees ?? []).flatMap((a) => [a.name, a.email ?? ''])] : [];
+  redactor.setOptions({ pii: settings.redactPII, terms: [...settings.redactTerms.split(','), ...extra].map((x) => x.trim()).filter(Boolean) });
+  setRedactor(settings.redactPII || extra.length || settings.redactTerms.trim() ? redactor : null);
+}
+
+// ---------- Traducción en vivo ----------
+// Las frases de la otra parte se agrupan unos instantes y se traducen juntas (una petición para varias líneas).
+let trQueue: { id: string; text: string }[] = [];
+let trTimer: NodeJS.Timeout | null = null;
+function queueTranslation(id: string, text: string) {
+  const to = settings.translateTo;
+  if (to === 'off' || detectLang(text) === to) return;
+  trQueue.push({ id, text });
+  if (!trTimer) trTimer = setTimeout(flushTranslations, 350);
+}
+function flushTranslations() {
+  trTimer = null;
+  const batch = trQueue.splice(0, 6);
+  if (!batch.length || settings.translateTo === 'off') { trQueue = []; return; }
+  const m = meeting;
+  void translate(settings, batch.map((b) => b.text), settings.translateTo, knownTerms())
+    .then((out) => {
+      batch.forEach((b, k) => {
+        if (!out[k]) return;
+        send('translation', { id: b.id, text: out[k] });
+        const seg = m?.segments.find((x) => x.id === b.id);
+        if (seg) seg.tr = out[k];
+      });
+      if (m) saveMeeting(m);
+    })
+    .catch(() => { /* sin cuota o sin conexión: los subtítulos siguen sin traducción */ })
+    .finally(() => { if (trQueue.length && !trTimer) trTimer = setTimeout(flushTranslations, 350); });
 }
 
 /** Contexto para Whisper: tema + términos del glosario (cómo se escriben) + lo último dicho por esa persona. */
@@ -362,7 +437,7 @@ function runSuggestions() {
   let latest: string[] = [];
   send('suggestions', { forId, done: false, pending: true });
   suggest(
-    settings, meeting.segments, { topic: meetingTopic, brief },
+    settings, meeting.segments, liveCtx(),
     // el streaming solo reemplaza lo que hay en pantalla cuando ya hay una primera respuesta con cuerpo
     (items) => { latest = items; if (!ac.signal.aborted && items[0] && items[0].length > 12) { setShown(items); send('suggestions', { forId, items, done: false }); } },
     ac.signal,
@@ -387,20 +462,25 @@ async function onSegment(source: Source, id: string, final: boolean, t0: number,
     // La otra persona sigue hablando: no se interrumpe lo que se ve, pero se cancela una generación a medias (el turno cambió)
     interruptSuggestions();
   }
-  if (!final && (whisper.busy || settings.lowPower)) return; // parciales: se descartan si el motor está ocupado o en modo ahorro
+  // parciales: se descartan si el motor está ocupado, en modo ahorro o con un juego a pantalla completa (menos GPU)
+  if (!final && (whisper.busy || settings.lowPower || fullscreenPause())) return;
   const seg = source === 'other' ? trackOther(id, t0, t1) : null;
 
   let text = '';
   try { text = await whisper.transcribe(pcm, source === 'me' ? settings.myLanguage : settings.language, { source, final, prompt: whisperPrompt(source) }); }
   catch (e) { send('error', String(e)); seg?.done(); return; }
-  text = applyGlossary(text);
+  text = fixTerms(text, knownTerms());
   if (seg) { seg.text = text; if (final) seg.done(); }
   if (!meeting) return;
 
   if (source === 'me' && text && final && (await isEcho(text, t0, t1))) text = '';
   if (!meeting) return;
 
-  const ev: CaptionEvent = { id, source, text, final };
+  // Quién habla (solo la otra parte y solo frases finales: la huella de voz necesita la frase entera)
+  let speaker: number | undefined;
+  if (source === 'other' && final && text && settings.diarization) speaker = speakers.assign(voiceprint(pcm)) || undefined;
+
+  const ev: CaptionEvent = { id, source, text, final, speaker };
   send('caption', ev);
 
   // ¿Terminaste de leer una sugerencia? (se comprueba también con los parciales para quitarla lo antes posible)
@@ -412,7 +492,8 @@ async function onSegment(source: Source, id: string, final: boolean, t0: number,
   if (!final || !text) return;
 
   lastText[source] = (lastText[source] + ' ' + text).slice(-300);
-  meeting.segments.push({ id, t: Date.now() - meeting.startedAt, source, text, start: t0 - meeting.startedAt, end: t1 - meeting.startedAt });
+  meeting.segments.push({ id, t: Date.now() - meeting.startedAt, source, text, start: t0 - meeting.startedAt, end: t1 - meeting.startedAt, ...(speaker ? { speaker } : {}) });
+  if (source === 'other') queueTranslation(id, text);
   saveMeeting(meeting);
   refreshBrief();
 
@@ -458,12 +539,18 @@ function registerIpc() {
     if (s.overlayEnabled && meeting) showOverlay(); else if (!s.overlayEnabled) overlay?.close();
     overlay?.setContentProtection(s.hideOverlayFromCapture);
     win?.setContentProtection(protectWanted());
+    syncRedactor();
+    if (s.pauseOnFullscreen) fullscreen?.start(); else fullscreen?.stop();
     return s;
   });
   ipcMain.handle('engine:status', engineStatus);
 
   ipcMain.handle('session:start', async (_, topic?: string) => {
     resetUsage();
+    if (setupRun || !existsSync(whisperExe()) || !existsSync(whisperModelPath(settings))) {
+      void startSetup();
+      throw new Error('El motor de voz aún se está descargando (solo la primera vez). Verás el progreso arriba; inténtalo cuando termine.');
+    }
     if (settings.llmProvider === 'ollama') {
       await ensureOllama();
       await whisper.start(settings);
@@ -487,6 +574,12 @@ function registerIpc() {
     otherSegs.clear(); lastText.other = ''; lastText.me = ''; lastSugKey = ''; lastGood = []; shown = []; readBuf = '';
     meetingTopic = String(topic ?? '').trim().slice(0, 300); brief = ''; terms = []; briefIdx = 0; briefAt = 0; history = ''; historyFrom = '';
     meeting = { id: randomUUID(), title: meetingTopic ? `${meetingTopic.slice(0, 60)} · ${new Date().toLocaleString()}` : `Reunión ${new Date().toLocaleString()}`, startedAt: Date.now(), segments: [], ...(meetingTopic ? { topic: meetingTopic } : {}) };
+    // Si la reunión coincide con un evento del calendario, se guardan sus asistentes (nombres para el resumen y el correo)
+    const ev = calendar?.current();
+    if (ev) { meeting.event = ev.title; if (ev.attendees.length) meeting.attendees = ev.attendees; }
+    speakers.reset(); trQueue = [];
+    syncRedactor();
+    setShortcuts(true);
     saveMeeting(meeting);
     loadHistory();
     // Con un tema escrito, la ficha (y su glosario) se prepara ya, antes de que nadie hable
@@ -503,6 +596,8 @@ function registerIpc() {
     whisper.stop();
     if (keepAlive) { clearInterval(keepAlive); keepAlive = null; }
     if (settings.llmProvider === 'ollama' || usedOllama) { void unloadOllama(settings); lowerOllamaPriority(); }
+    setShortcuts(false);
+    if (trTimer) { clearTimeout(trTimer); trTimer = null; } trQueue = [];
     if (!m) return null;
     m.endedAt = Date.now();
     saveMeeting(m);
@@ -522,7 +617,65 @@ function registerIpc() {
   ipcMain.handle('meetings:delete', (_, id: string) => deleteMeeting(id));
   ipcMain.handle('meetings:summarize', (_, id: string) => summarizeMeeting(id));
 
-  ipcMain.handle('clipboard:copy', (_, t: string) => clipboard.writeText(t));
+  ipcMain.handle('clipboard:copy', (_, t: string) => clipboard.writeText(String(t)));
+  ipcMain.handle('suggestion:copy', (_, n: number) => copySuggestion(Number(n)));
+
+  // Participantes: nombre para "Persona N" (en la reunión en curso o en una guardada)
+  ipcMain.handle('meetings:speaker', (_, id: string, n: number, name: string) => {
+    const k = String(Math.max(1, Math.floor(Number(n)) || 1));
+    const clean = String(name ?? '').trim().slice(0, 60);
+    const target = meeting && meeting.id === id ? meeting : getMeeting(id);
+    if (!target) return null;
+    target.speakers = { ...(target.speakers ?? {}) };
+    if (clean) target.speakers[k] = clean; else delete target.speakers[k];
+    saveMeeting(target);
+    if (target === meeting) syncRedactor();
+    send('speakers', { id, speakers: target.speakers });
+    return target.speakers;
+  });
+
+  // Buscar y preguntar en todas las reuniones
+  ipcMain.handle('meetings:search', (_, q: string) =>
+    search(chunkMeetings(allMeetings()), String(q ?? '').slice(0, 300), 30).map(({ text, ...h }) => h));
+  ipcMain.handle('meetings:ask', async (_, q: string) => {
+    const question = String(q ?? '').trim().slice(0, 500);
+    if (!question) return { answer: '', sources: [] };
+    const chunks = chunkMeetings(allMeetings());
+    if (!chunks.length) return { answer: 'Aún no hay reuniones guardadas.', sources: [] };
+    // por palabras primero; si nada coincide (otro idioma, sinónimos), la IA lee lo más reciente
+    const hits = search(chunks, question, 24);
+    const { text, used } = askContext(hits.length ? hits : recentChunks(chunks));
+    if (settings.llmProvider === 'ollama') await ensureOllama();
+    const answer = await ask(settings, question, text);
+    return { answer, sources: used.map(({ text: _t, ...h }) => h) };
+  });
+
+  // Exportar
+  const loadOr = (id: string) => { const m = getMeeting(id); if (!m) throw new Error('Reunión no encontrada'); return m; };
+  ipcMain.handle('export:markdown', (_, id: string) => exportMarkdown(win, loadOr(id)));
+  ipcMain.handle('export:pdf', (_, id: string) => exportPdf(win, loadOr(id)));
+  ipcMain.handle('export:email', (_, id: string) => exportEmail(loadOr(id)));
+  ipcMain.handle('export:notion', async (_, id: string) => {
+    const url = await exportNotion(loadOr(id), getSecret('notion'), settings.notionParent);
+    if (url) void shell.openExternal(url);
+    return url;
+  });
+  ipcMain.handle('notion:setToken', (_, t: string) => { setSecret('notion', String(t ?? '')); return !!getSecret('notion'); });
+  ipcMain.handle('notion:status', () => !!getSecret('notion'));
+
+  // Calendario (enlace privado iCal; se guarda cifrado)
+  ipcMain.handle('calendar:setUrl', async (_, u: string) => { setSecret('calendar', String(u ?? '')); const err = await calendar?.refresh(); return { has: !!getSecret('calendar'), error: err ?? '' }; });
+  ipcMain.handle('calendar:status', () => ({ has: !!getSecret('calendar'), error: calendar?.lastError ?? '' }));
+  ipcMain.handle('calendar:upcoming', () => upcomingEvents());
+
+  // Cuota de Gemini, motor de voz y actualizaciones
+  ipcMain.handle('usage:get', usageInfo);
+  ipcMain.handle('setup:state', () => setupState);
+  ipcMain.handle('setup:run', () => { void startSetup(); });
+  ipcMain.handle('update:get', () => updateInfo);
+  ipcMain.handle('update:install', () => installUpdate());
+  ipcMain.handle('update:open', () => updateInfo && shell.openExternal(updateInfo.url));
+  ipcMain.handle('fullscreen:get', () => ({ active: !!fullscreen?.active, game: !!fullscreen?.game }));
 
   // Clave de Gemini: se guarda cifrada y nunca se devuelve a la interfaz
   ipcMain.handle('ai:setKey', (_, key: string) => { setGeminiKey(String(key ?? '')); geminiCheck = null; return engineStatus(); });
@@ -559,6 +712,39 @@ function registerIpc() {
   });
 }
 
+// ---------- Calendario ----------
+/** Próximas reuniones del calendario, cada una con lo que quedó pendiente en reuniones anteriores del mismo tema. */
+function upcomingEvents(): UpcomingEvent[] {
+  const all = listMeetings();
+  return (calendar?.upcoming() ?? []).slice(0, 6).map((e) => ({
+    uid: e.uid, title: e.title, start: e.start, end: e.end, attendees: e.attendees,
+    pending: pendingFor(e, all),
+  }));
+}
+function pendingFor(e: CalEvent, all = listMeetings()): string[] {
+  const probe = { id: '', title: e.title, topic: `${e.title} ${e.description ?? ''}`, startedAt: e.start + 1 };
+  return relatedMeetings(probe, all, 2).flatMap((m) => [...(m.followup?.nextCall ?? []), ...(m.followup?.pending ?? [])]).slice(0, 5);
+}
+function notifySoon(e: CalEvent) {
+  if (!Notification.isSupported()) return;
+  const mins = Math.max(0, Math.round((e.start - Date.now()) / 60000));
+  const pending = pendingFor(e);
+  const n = new Notification({
+    title: mins ? `En ${mins} min: ${e.title}` : `Empieza ahora: ${e.title}`,
+    body: pending.length ? `Pendiente de la última vez:\n• ${pending.slice(0, 3).join('\n• ')}` : 'Pulsa para preparar la reunión en Subtitle Copilot.',
+    icon: join(__dirname, '..', 'build', 'icon.ico'),
+  });
+  n.on('click', () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show(); win.focus();
+    send('calendar-use', { uid: e.uid, title: e.title, start: e.start, end: e.end, attendees: e.attendees, pending });
+  });
+  n.show();
+}
+
+const usageInfo = (): Usage => ({ ...usageToday(), limit: settings.geminiDailyLimit, hidden: redactor.hidden });
+
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 
@@ -566,9 +752,21 @@ app.whenReady().then(() => {
   settings = loadSettings();
 
   // Audio del sistema (loopback de WASAPI): lo que "escuchas" por tus altavoces/auriculares
+  // La fuente de pantalla solo hace falta como "envoltorio" del audio: se pide sin miniatura (capturar una imagen de la
+  // pantalla podía quedarse colgado con un juego a pantalla completa) y con un límite de tiempo.
+  let screenSrc: Electron.DesktopCapturerSource | undefined;
   session.defaultSession.setDisplayMediaRequestHandler(async (_req, cb) => {
-    const sources = await desktopCapturer.getSources({ types: ['screen'] });
-    cb({ video: sources[0], audio: 'loopback' });
+    try {
+      if (!screenSrc) {
+        const list = await Promise.race([
+          desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }),
+          sleep(8000).then(() => [] as Electron.DesktopCapturerSource[]),
+        ]);
+        screenSrc = list[0];
+      }
+      if (!screenSrc) { cb({}); return; } // la captura falla con un error claro en lugar de quedarse esperando
+      cb({ video: screenSrc, audio: 'loopback' });
+    } catch { cb({}); }
   });
   // Permisos que la app necesita: micrófono y captura de audio del sistema.
   const allowed = new Set(['media', 'audioCapture', 'display-capture']);
@@ -577,9 +775,37 @@ app.whenReady().then(() => {
 
   registerIpc();
   onAiNotice((m) => send('notice', m));
+  onUsage(() => send('usage', usageInfo()));
+  syncRedactor();
+  app.setAppUserModelId('com.local.subtitlecopilot'); // necesario para las notificaciones de Windows
   createWindows();
+
+  // Juegos y apps a pantalla completa: se pausa el fondo de cristal y los subtítulos provisionales
+  fullscreen = new FullscreenWatch((active, game) => {
+    send('fullscreen', { active, game });
+    if (active) {
+      const what = game ? 'un juego a pantalla completa' : 'una app a pantalla completa';
+      send('notice', meeting
+        ? `Detecté ${what}: pauso el fondo de cristal y los subtítulos provisionales para no restarle rendimiento (la transcripción sigue).`
+        : `Detecté ${what}: Subtitle Copilot queda en reposo para no restarle rendimiento.`);
+    } else void captureBackdrop();
+  });
+  if (settings.pauseOnFullscreen) fullscreen.start();
+
+  // Calendario: próxima reunión y aviso previo con lo pendiente
+  calendar = new CalendarService(() => getSecret('calendar'), () => send('calendar', upcomingEvents()), notifySoon,
+    () => settings.calendarLeadMin, () => settings.calendarNotify);
+  calendar.start();
+
+  // Primer arranque: descarga el motor de voz si falta. Actualizaciones automáticas (app instalada).
+  void startSetup();
+  if (settings.autoUpdate) startUpdater((u) => { updateInfo = u; send('update', u); });
   globalShortcut.register('CommandOrControl+Shift+M', () => setMini(!mini)); // alternar modo mini desde cualquier app
 });
 
-app.on('before-quit', () => { whisper.stop(); if (settings.llmProvider === 'ollama' || usedOllama) void unloadOllama(settings); globalShortcut.unregisterAll(); });
+app.on('before-quit', () => {
+  whisper.stop(); fullscreen?.stop(); calendar?.stop(); flushUsage();
+  if (settings.llmProvider === 'ollama' || usedOllama) void unloadOllama(settings);
+  globalShortcut.unregisterAll();
+});
 app.on('window-all-closed', () => app.quit());
