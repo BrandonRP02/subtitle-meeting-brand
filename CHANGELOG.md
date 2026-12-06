@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.3.1
+
+**Download:** `Subtitle-Copilot-Setup-0.3.1.exe`. If you already have v0.3.0 installed, the app offers the update on its own.
 
 - **Right-click menu:** cut, copy, paste and select all in text fields, and copy any selected text (captions, suggestions, summaries).
 - **Local AI step by step:** *Settings › Local AI (Ollama)* shows whether Ollama is installed, running and has the model, links to the download page, starts Ollama if it's closed and downloads the model with a progress bar.

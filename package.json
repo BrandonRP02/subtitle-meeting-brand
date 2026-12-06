@@ -1,7 +1,7 @@
 {
   "name": "subtitle-copilot",
   "productName": "Subtitle Copilot",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Meeting copilot for Windows: live ES/EN captions with local GPU Whisper, reply suggestions and summaries with cross-session memory (Google Gemini or local AI).",
   "author": "BrandonRP02",
   "license": "MIT",
