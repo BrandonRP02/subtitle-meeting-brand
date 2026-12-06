@@ -211,6 +211,36 @@ export const ES: Record<string, string> = {
   'No Notion token.': 'Sin token de Notion.',
   'Checking the calendar…': 'Comprobando el calendario…',
 
+  // ---------- IA local (Ollama): paso a paso ----------
+  'Step by step:': 'Paso a paso:',
+  'Nothing leaves your PC. Free, but slower than Gemini, especially without an NVIDIA GPU.': 'Nada sale de tu PC. Es gratis, pero más lenta que Gemini, sobre todo sin una GPU NVIDIA.',
+  'Download Ollama for Windows from': 'Descarga Ollama para Windows desde',
+  'and install it (free).': 'e instálalo (es gratis).',
+  'Open Ollama once: it keeps running in the background (icon next to the clock).': 'Abre Ollama una vez: se queda funcionando en segundo plano (icono junto al reloj).',
+  'Press': 'Pulsa',
+  'below (about 2 GB, only once).': 'aquí abajo (unos 2 GB, solo una vez).',
+  'Choose': 'Elige',
+  'as the provider, or keep Gemini with the local fallback turned on.': 'como proveedor, o deja Gemini con el respaldo local activado.',
+  'Download model': 'Descargar modelo',
+  'Check again': 'Comprobar de nuevo',
+  'Checking Ollama…': 'Comprobando Ollama…',
+  '✓ Ollama is running and the model {model} is ready.': '✓ Ollama está funcionando y el modelo {model} está listo.',
+  'Ollama is running, but the model {model} is not downloaded yet (step 3).': 'Ollama está funcionando, pero el modelo {model} aún no está descargado (paso 3).',
+  'Ollama is installed but not running. Press «Check again» to start it.': 'Ollama está instalado pero no está abierto. Pulsa «Comprobar de nuevo» para iniciarlo.',
+  'Ollama is not installed (step 1).': 'Ollama no está instalado (paso 1).',
+  'Ollama is not installed: download it first (step 1).': 'Ollama no está instalado: descárgalo primero (paso 1).',
+  'Ollama is not responding. Open it from the Start menu (step 2).': 'Ollama no responde. Ábrelo desde el menú Inicio (paso 2).',
+  'Preparing the download…': 'Preparando la descarga…',
+  'Downloading the model… {got} / {total} MB': 'Descargando el modelo… {got} / {total} MB',
+  '✓ Model {model} downloaded.': '✓ Modelo {model} descargado.',
+  'Could not download the model: {e}': 'No se pudo descargar el modelo: {e}',
+
+  // ---------- Menú del clic derecho ----------
+  'Cut': 'Cortar',
+  'Copy': 'Copiar',
+  'Paste': 'Pegar',
+  'Select all': 'Seleccionar todo',
+
   // ---------- Captura de audio ----------
   'Could not capture system audio ({name}: {msg}).': 'No se pudo capturar el audio del sistema ({name}: {msg}).',
   'Could not capture system audio': 'No se pudo capturar el audio del sistema',

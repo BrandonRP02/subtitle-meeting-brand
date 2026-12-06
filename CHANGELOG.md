@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Right-click menu:** cut, copy, paste and select all in text fields, and copy any selected text (captions, suggestions, summaries).
+- **Local AI step by step:** *Settings › Local AI (Ollama)* shows whether Ollama is installed, running and has the model, links to the download page, starts Ollama if it's closed and downloads the model with a progress bar.
+- Ollama is now found at its default install path even when it isn't on the `PATH`.
+
 ## v0.3.0
 
 **Download:** `Subtitle-Copilot-Setup-0.3.0.exe`. If you already have v0.2.x installed, the app offers the update on its own. After updating, the interface is in English: to keep it in Spanish, choose *Español* under *Settings › Interface language*.

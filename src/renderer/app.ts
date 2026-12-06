@@ -630,7 +630,46 @@ async function loadSettings() {
   syncProvider();
   renderCalState(await api.invoke('calendar:status'));
   renderNotionState(await api.invoke('notion:status'));
+  if (!ollamaBusy) renderOllamaState(await api.invoke('ollama:status'));
 }
+
+// ---------- IA local (Ollama): paso a paso ----------
+interface OllamaState { installed: boolean; running: boolean; hasModel: boolean; model: string }
+let ollamaBusy = false;
+function renderOllamaState(st: OllamaState) {
+  const el = $('ollama-state');
+  const model = st.model;
+  el.textContent = st.hasModel ? T('✓ Ollama is running and the model {model} is ready.', { model })
+    : st.running ? T('Ollama is running, but the model {model} is not downloaded yet (step 3).', { model })
+    : st.installed ? T('Ollama is installed but not running. Press «Check again» to start it.')
+    : T('Ollama is not installed (step 1).');
+  el.className = 'key-state ' + (st.hasModel ? 'good' : 'muted');
+  $<HTMLButtonElement>('ollama-pull').disabled = !st.installed;
+}
+$('ollama-get').onclick = (e) => { e.preventDefault(); void api.invoke('ai:openOllamaPage'); };
+$('ollama-check').onclick = async () => {
+  $('ollama-state').textContent = T('Checking Ollama…');
+  renderOllamaState(await api.invoke('ollama:status', true));
+  void refreshEngine();
+};
+$('ollama-pull').onclick = async () => {
+  const btn = $<HTMLButtonElement>('ollama-pull');
+  btn.disabled = true; ollamaBusy = true;
+  $('ollama-state').textContent = T('Preparing the download…');
+  try {
+    const r: OllamaState & { error: string } = await api.invoke('ollama:pull');
+    renderOllamaState(r);
+    if (r.error) { $('ollama-state').textContent = r.error; $('ollama-state').className = 'key-state muted'; }
+  } finally { ollamaBusy = false; btn.disabled = false; $('ollama-bar').hidden = true; void refreshEngine(); }
+};
+api.on('ollama-pull', (p: { got?: number; total?: number; done?: boolean }) => {
+  const el = $('ollama-state'), bar = $('ollama-bar');
+  if (p.done) { el.textContent = T('✓ Model {model} downloaded.', { model: (form.elements.namedItem('llmModel') as HTMLInputElement).value }); el.className = 'key-state good'; bar.hidden = true; return; }
+  bar.hidden = false;
+  const mb = (n = 0) => Math.round(n / 1e6);
+  if (p.total) el.textContent = T('Downloading the model… {got} / {total} MB', { got: mb(p.got), total: mb(p.total) });
+  (bar.querySelector('i') as HTMLElement).style.width = p.total ? `${Math.round(((p.got ?? 0) / p.total) * 100)}%` : '4%';
+});
 function renderCalState(st: { has: boolean; error: string }) {
   $('cal-state').textContent = st.error ? st.error : st.has ? T('✓ Calendar connected (link stored encrypted).') : T('No calendar connected.');
   $('cal-state').className = 'key-state ' + (st.has && !st.error ? 'good' : 'muted');

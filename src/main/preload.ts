@@ -4,7 +4,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 const INVOKE = new Set([
   'settings:get', 'settings:set', 'engine:status', 'session:start', 'session:stop', 'audio:segment',
   'meetings:list', 'meetings:get', 'meetings:delete', 'meetings:summarize', 'meetings:summarizing', 'clipboard:copy',
-  'ai:setKey', 'ai:openKeyPage', 'meeting:topic', 'suggestion:copy',
+  'ai:setKey', 'ai:openKeyPage', 'ai:openOllamaPage', 'ollama:status', 'ollama:pull', 'meeting:topic', 'suggestion:copy',
   'meetings:speaker', 'meetings:search', 'meetings:ask',
   'export:markdown', 'export:pdf', 'export:email', 'export:notion', 'notion:setToken', 'notion:status',
   'calendar:setUrl', 'calendar:status', 'calendar:upcoming',
@@ -13,7 +13,7 @@ const INVOKE = new Set([
 ]);
 const EVENTS = new Set([
   'caption', 'suggestions', 'error', 'notice', 'settings', 'mini', 'pin', 'bounds', 'backdrop', 'brief', 'summary-status',
-  'translation', 'sug-copied', 'speakers', 'calendar', 'calendar-use', 'usage', 'setup', 'update', 'fullscreen',
+  'translation', 'sug-copied', 'speakers', 'calendar', 'calendar-use', 'usage', 'setup', 'update', 'fullscreen', 'ollama-pull',
 ]);
 
 const api = {

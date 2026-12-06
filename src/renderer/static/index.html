@@ -154,6 +154,32 @@
                 <label class="switch"><input type="checkbox" name="localFallback" /><span></span>If Gemini fails or the free quota runs out, use the local AI (Ollama)</label>
               </div>
             </fieldset>
+            <fieldset id="ollama-box">
+              <legend>Local AI <small translate="no">(Ollama)</small></legend>
+              <p id="ollama-state" class="key-state muted"></p>
+              <div class="hint-box steps">
+                <b>Step by step:</b> Nothing leaves your PC. Free, but slower than Gemini, especially without an NVIDIA GPU.
+                <ol>
+                  <li>Download Ollama for Windows from <a href="#" id="ollama-get" translate="no">ollama.com/download</a> and install it (free).</li>
+                  <li>Open Ollama once: it keeps running in the background (icon next to the clock).</li>
+                  <li>Press <b>Download model</b> below (about 2 GB, only once).</li>
+                  <li>Choose <b>On your PC (Ollama)</b> as the provider, or keep Gemini with the local fallback turned on.</li>
+                </ol>
+              </div>
+              <div class="key-row">
+                <button type="button" class="ghost hot" id="ollama-pull">Download model</button>
+                <button type="button" class="ghost" id="ollama-check">Check again</button>
+              </div>
+              <div class="setup-bar" id="ollama-bar" hidden><i></i></div>
+              <div class="grid2">
+                <label>Local AI model <small translate="no">(Ollama)</small>
+                  <input name="llmModel" />
+                </label>
+                <label>Ollama URL <small>(local AI)</small>
+                  <input name="ollamaUrl" />
+                </label>
+              </div>
+            </fieldset>
             <fieldset>
               <legend>Participants and translation</legend>
               <div class="grid2">
@@ -235,13 +261,7 @@
               <label>Whisper model <small>(file in resources/models)</small>
                 <input name="whisperModel" />
               </label>
-              <label>Local AI model <small translate="no">(Ollama)</small>
-                <input name="llmModel" />
-              </label>
             </div>
-            <label>Ollama URL <small>(local AI)</small>
-              <input name="ollamaUrl" />
-            </label>
             <label>About you <small>(role, tone, meeting topic)</small>
               <textarea name="userContext" rows="3" placeholder="E.g. I'm a backend developer at a startup; I speak in a friendly, professional way."></textarea>
             </label>

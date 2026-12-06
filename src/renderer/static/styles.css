@@ -288,3 +288,7 @@ fieldset[hidden] { display: none; }
 fieldset legend { padding: 0 8px; font-weight: 650; }
 body.mini .people, body.mini .cal-line, body.mini .kbd, body.mini .setup-bar { display: none !important; }
 body.mini .line .tr { font-size: 11px; }
+/* IA local: paso a paso y progreso de la descarga del modelo */
+.hint-box.steps ol { margin: 6px 0 0; padding-left: 20px; }
+.hint-box.steps li { margin: 3px 0; }
+#ollama-bar { flex: none; height: 5px; margin: 0 4px; } /* en la columna del fieldset, flex: 1 1 100% la dejaba a 0 px */

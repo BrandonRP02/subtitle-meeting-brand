@@ -91,6 +91,7 @@ A desktop app in the spirit of Fireflies, but it **runs as a native Windows app*
 - **English or Spanish:** the whole app (and the summaries, briefs and exported documents) follows the language you pick in Settings; English by default.
 - **Liquid glass** on a transparent window, with a simulated blurred background on Windows 10.
 - **Mini mode** with `Ctrl+Shift+M` and a floating captions **overlay**, both of which can be **hidden while screen sharing**.
+- **Right-click menu** to cut, copy, paste and select all in any text field, and to copy selected text (captions, suggestions, summaries).
 - **Power-saving mode** and adjustable transparency.
 - **Full-screen games and apps:** detected (with the same signal Windows uses to silence notifications); the glass background and the provisional captions pause so they don't cost you performance.
 
@@ -184,6 +185,17 @@ npm run dist       # portable app in release/win-unpacked/ (with the models) and
 6. Press **Stop and save**. The summary and the memory for the next call show up under **Meetings**, where you can **Search**, **✨ Ask** and **export**.
 
 Under **Settings** you can switch the interface language, connect your calendar and Notion, turn on translation, choose what data to hide from Google and see today's quota.
+
+### Local AI (optional, nothing leaves your PC)
+
+**Settings › Local AI (Ollama)** walks you through it and shows whether everything is ready:
+
+1. Download [Ollama for Windows](https://ollama.com/download/windows) (free) and install it.
+2. Open Ollama once; it keeps running in the background. If it's installed but closed, **Check again** starts it for you.
+3. Press **Download model** to fetch `llama3.2:3b` (about 2 GB, only once), with a progress bar.
+4. Choose **On your PC (Ollama)** as the provider, or keep Gemini with the local fallback turned on.
+
+It's free and private, but slower than Gemini, especially without an NVIDIA GPU.
 
 ## Measured performance
 

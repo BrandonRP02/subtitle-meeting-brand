@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, Notification, screen, session, shell, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, Menu, Notification, screen, session, shell, type Rectangle } from 'electron';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -246,14 +246,83 @@ function lowerOllamaPriority() {
     "Get-Process | Where-Object { $_.Name -like 'ollama*' } | ForEach-Object { try { $_.PriorityClass = 'BelowNormal' } catch {} }"], { windowsHide: true }, () => {});
 }
 
+/** Ruta de ollama.exe: la del instalador (por usuario) o la que esté en el PATH; null si no está instalado. */
+const ollamaExe = () => new Promise<string | null>((res) => {
+  const def = join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Ollama', 'ollama.exe');
+  if (existsSync(def)) return res(def);
+  execFile('where', ['ollama'], { windowsHide: true, timeout: 3000 }, (err, out) => res(err ? null : String(out).split(/\r?\n/)[0].trim() || null));
+});
+
 async function ensureOllama() {
   if (await ollamaModels(settings)) return;
-  // sin Ollama instalado, spawn emite 'error' de forma asíncrona: sin este manejador, Electron mostraría un diálogo de error
-  try { const p = spawn('ollama', ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); p.unref(); } catch { /* no instalado */ }
+  const exe = await ollamaExe();
+  if (!exe) return; // no instalado: no hay nada que arrancar
+  // spawn emite 'error' de forma asíncrona: sin este manejador, Electron mostraría un diálogo de error
+  try { const p = spawn(exe, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); p.unref(); } catch { /* no arrancó */ }
   for (let i = 0; i < 20; i++) {
     if (await ollamaModels(settings)) return;
     await new Promise((r) => setTimeout(r, 500));
   }
+}
+
+/** Estado de la IA local para el paso a paso de Ajustes. Con `start`, intenta abrir Ollama si está instalado pero cerrado. */
+async function ollamaStatus(start = false) {
+  if (start) await ensureOllama();
+  const models = await ollamaModels(settings);
+  const running = models !== null;
+  const hasModel = !!models?.some((m) => m === settings.llmModel || m.startsWith(settings.llmModel + ':'));
+  const installed = running || !!(await ollamaExe());
+  return { installed, running, hasModel, model: settings.llmModel };
+}
+
+/** Descarga el modelo de la IA local con la API de Ollama, informando del progreso a la interfaz. */
+let ollamaPulling = false;
+async function pullOllamaModel() {
+  if (ollamaPulling) return;
+  const st = await ollamaStatus(true);
+  if (!st.running) throw new Error(st.installed ? T('Ollama is not responding. Open it from the Start menu (step 2).') : T('Ollama is not installed: download it first (step 1).'));
+  ollamaPulling = true;
+  try {
+    send('ollama-pull', { got: 0, total: 0 });
+    const r = await fetch(`${settings.ollamaUrl}/api/pull`, { method: 'POST', body: JSON.stringify({ model: settings.llmModel, stream: true }) });
+    if (!r.ok || !r.body) throw new Error(`Ollama ${r.status}: ${await r.text().catch(() => '')}`);
+    const dec = new TextDecoder();
+    let buf = '', last = 0;
+    // respuesta en NDJSON: una línea por avance ({status, total, completed}) y {status: "success"} al terminar
+    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+      buf += dec.decode(chunk, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const j = JSON.parse(line) as { error?: string; total?: number; completed?: number };
+        if (j.error) throw new Error(j.error);
+        if (j.total && j.completed !== undefined && Date.now() - last > 300) { last = Date.now(); send('ollama-pull', { got: j.completed, total: j.total }); }
+      }
+    }
+    send('ollama-pull', { done: true });
+  } finally { ollamaPulling = false; }
+}
+
+/** Menú del clic derecho: cortar, copiar, pegar y seleccionar todo (las ventanas sin marco no traen ninguno). */
+function contextMenu(wc: Electron.WebContents) {
+  wc.on('context-menu', (_e, p) => {
+    const f = p.editFlags;
+    const items: Electron.MenuItemConstructorOptions[] = p.isEditable
+      ? [
+          { role: 'cut', label: T('Cut'), enabled: f.canCut },
+          { role: 'copy', label: T('Copy'), enabled: f.canCopy },
+          { role: 'paste', label: T('Paste'), enabled: f.canPaste },
+          { type: 'separator' },
+          { role: 'selectAll', label: T('Select all'), enabled: f.canSelectAll },
+        ]
+      : p.selectionText.trim()
+        ? [{ role: 'copy', label: T('Copy') }, { type: 'separator' }, { role: 'selectAll', label: T('Select all') }]
+        : [];
+    if (!items.length) return;
+    const w = BrowserWindow.fromWebContents(wc);
+    Menu.buildFromTemplate(items).popup(w ? { window: w } : {});
+  });
 }
 
 // ---------- Eco del micrófono ----------
@@ -687,6 +756,14 @@ function registerIpc() {
     if (meeting) { meeting.topic = meetingTopic || undefined; saveMeeting(meeting); refreshBrief(true); }
   });
   ipcMain.handle('ai:openKeyPage', () => shell.openExternal('https://aistudio.google.com/apikey'));
+  ipcMain.handle('ai:openOllamaPage', () => shell.openExternal('https://ollama.com/download/windows'));
+  ipcMain.handle('ollama:status', (_, start?: boolean) => ollamaStatus(!!start));
+  ipcMain.handle('ollama:pull', async () => {
+    let error = '';
+    try { await pullOllamaModel(); }
+    catch (e) { error = T('Could not download the model: {e}', { e: e instanceof Error ? e.message : String(e) }); }
+    return { ...(await ollamaStatus()), error };
+  });
 
   // Controles de la ventana (la barra de título es propia)
   ipcMain.handle('win:state', () => ({ mini, pinned }));
@@ -754,6 +831,8 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 app.whenReady().then(() => {
   settings = loadSettings();
   setLang(settings.uiLang);
+  // clic derecho con copiar/pegar en todas las ventanas (principal, overlay)
+  app.on('web-contents-created', (_e, wc) => contextMenu(wc));
 
   // Audio del sistema (loopback de WASAPI): lo que "escuchas" por tus altavoces/auriculares
   // La fuente de pantalla solo hace falta como "envoltorio" del audio: se pide sin miniatura (capturar una imagen de la
