@@ -59,4 +59,4 @@
 
 ## v0.1.0
 
-First release: live ES/EN captions with Whisper on the GPU, two reply suggestions with Gemini or Ollama, summaries with cross-session memory, mini mode and overlay.
+First release: live ES/EN captions transcribed on your PC, two reply suggestions, summaries with cross-session memory, mini mode and overlay.
