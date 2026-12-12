@@ -1,7 +1,7 @@
 // Canales entre la interfaz y los motores de entrevista y estudio. Todo es local y determinista: sin IA y sin red.
 import { dialog, ipcMain, type BrowserWindow } from 'electron';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, extname } from 'node:path';
+import { basename, extname, win32 } from 'node:path';
 import type { Audience, Card, DocKind, Feedback, GapReport, PrepDoc, Question } from '../shared';
 import { getLang, T } from '../i18n';
 import { schedule, suggestedGrade, isDue, type Grade } from './srs';
@@ -91,7 +91,7 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null) {
     const d = o?.data;
     if (!(d instanceof Uint8Array)) throw new Error(T('Unsupported file type. Use .txt, .md, .docx or .pdf, or paste the text.'));
     if (d.byteLength > MAX_FILE) throw new Error(T('The file is too large (25 MB maximum).'));
-    return importFile(basename(str(o?.name, 260)), Buffer.from(d.buffer, d.byteOffset, d.byteLength), o?.kind, o?.subject);
+    return importFile(win32.basename(str(o?.name, 260)), Buffer.from(d.buffer, d.byteOffset, d.byteLength), o?.kind, o?.subject);
   });
 
   // ---------- Entrevistas ----------
