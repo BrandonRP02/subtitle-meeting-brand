@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.2
 
 - **Interview, Study, Teach and Coach are now one screen each.** The inner tabs are gone: everything a tab does is on the same screen and connected. *Interview:* your documents (CV, job posting, question banks) with the CV-vs-posting analysis on the left, practice and progress on the right; adding a document or answering a question updates all three at once. *Study:* your library on the left; flashcards, quiz, search in your notes and assignment breakdown on the right, all following the subject you pick. *Teach:* your class settings and your notes (add, import or drop files there) on the left, the lesson plan on the right, so you no longer have to go to Study to add notes. *Coach:* plan a meeting on the left; your habits and the work-meeting rehearsal on the right, with the practice running in the same screen.
 - Starting a practice in one tab no longer discards the questions of another one that is still open.
