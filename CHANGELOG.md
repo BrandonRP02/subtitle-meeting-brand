@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.3
+
+- **What's new, right in the app.** Every time an update arrives, a card lists what is new and what improved (it reads the release notes) with "Restart and update" and "Later". It appears on its own once per version, never on top of a live meeting (it waits until you stop), and the button in the title bar opens it again. After the app restarts on the new version, the same list is shown once more ("Updated to version…"). It is part of this version, so it shows for the update that comes after it.
+- **A maximized window no longer looks oversized.** The four tabs Interview, Study, Teach and Coach were enlarged by a fixed 14%, which was right for a small window but too much on a big one. The scale now follows the window: 14% when small, normal size from about 1500 px wide, and a little larger only on very large screens.
+
+### Español
+
+- **Novedades dentro de la app.** Cada vez que llega una actualización, una tarjeta cuenta qué hay de nuevo y qué mejora (lee las notas de la versión), con «Reiniciar y actualizar» y «Más tarde». Sale sola una vez por versión, nunca encima de una reunión en directo (espera a que la termines), y el botón de la barra de título la vuelve a abrir. Al reiniciar la app ya en la versión nueva, se muestra otra vez la misma lista («Actualizada a la versión…»). Forma parte de esta versión, así que se verá en la actualización siguiente.
+- **Maximizada, la ventana ya no se ve enorme.** Las pestañas Entrevista, Estudio, Enseñar y Coach se ampliaban siempre un 14 %, bien para una ventana pequeña pero demasiado en una grande. Ahora la escala sigue a la ventana: 14 % si es pequeña, tamaño normal desde unos 1500 px de ancho y algo mayor solo en pantallas muy grandes.
+
 ## v0.4.2
 
 - **Interview, Study, Teach and Coach are now one screen each.** The inner tabs are gone: everything a tab does is on the same screen and connected. *Interview:* your documents (CV, job posting, question banks) with the CV-vs-posting analysis on the left, practice and progress on the right; adding a document or answering a question updates all three at once. *Study:* your library on the left; flashcards, quiz, search in your notes and assignment breakdown on the right, all following the subject you pick. *Teach:* your class settings and your notes (add, import or drop files there) on the left, the lesson plan on the right, so you no longer have to go to Study to add notes. *Coach:* plan a meeting on the left; your habits and the work-meeting rehearsal on the right, with the practice running in the same screen.

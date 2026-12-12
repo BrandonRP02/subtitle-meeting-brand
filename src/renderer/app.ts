@@ -225,6 +225,7 @@ function setRunningUi(on: boolean) {
   if (!on) setEq(0);
   $('timer').hidden = !on;
   $('tb-live').hidden = !on;
+  if (!on) setTimeout(() => renderUpdate(lastUpdate), 600);   // si llegó una actualización durante la reunión, ahora se enseña
   clearInterval(timerId);
   if (on) {
     startedAt = Date.now();
@@ -420,8 +421,42 @@ void api.invoke('setup:state').then(renderSetup);
 $('setup-retry').onclick = () => { renderSetup({ step: 'retry', label: T('Retrying…') }); void api.invoke('setup:run'); };
 
 // ---------- Actualizaciones ----------
-interface UpdateInfo { version: string; state: 'available' | 'downloading' | 'ready' | 'portable'; url: string }
+interface Change { title: string; text: string }
+interface UpdateInfo { version: string; state: 'available' | 'downloading' | 'ready' | 'portable'; url: string; notes: Change[] }
 let lastUpdate: UpdateInfo | null = null;
+
+// Tarjeta con las novedades: sale sola una vez por versión (al estar lista, o disponible en la copia portátil), se vuelve a
+// abrir desde el botón de la barra, y tras instalar la actualización se enseña otra vez lo que cambió.
+interface Notice { kind: 'ready' | 'portable' | 'done'; version: string; notes: Change[] }
+let notice: Notice | null = null;
+function showNotice(n: Notice | null) {
+  notice = n;
+  $('upd-card').hidden = !n;
+  if (!n) return;
+  const v = n.version;
+  $('upd-title').textContent = n.kind === 'done' ? T('Updated to version {v}', { v }) : n.kind === 'ready' ? T('Version {v} is ready', { v }) : T('Version {v} is available', { v });
+  $('upd-sub').textContent = n.kind === 'done' ? T('Here is what changed.') : n.kind === 'ready' ? T('It installs when you close the app, or now if you restart.') : T('Download it from GitHub to update this copy.');
+  const list = $('upd-list');
+  list.textContent = '';
+  for (const c of n.notes) {
+    const li = document.createElement('li');
+    if (c.title) { const b = document.createElement('b'); b.textContent = c.title; li.append(b, c.text ? ' ' + c.text : ''); } else li.textContent = c.text;
+    list.append(li);
+  }
+  $('upd-news').hidden = !n.notes.length;
+  $('upd-later').hidden = n.kind === 'done';
+  const go = $<HTMLButtonElement>('upd-go');
+  go.textContent = n.kind === 'done' ? T('Got it') : n.kind === 'ready' ? T('Restart and update') : T('Download');
+  go.onclick = () => { if (n.kind === 'ready') void api.invoke('update:install'); else if (n.kind === 'portable') void api.invoke('update:open'); closeNotice(); };
+}
+function closeNotice() {
+  const was = notice;
+  showNotice(null);
+  if (was?.kind === 'done') void api.invoke('whatsnew:done');   // ya las has visto: no se repiten al abrir la app
+}
+$('upd-x').onclick = closeNotice;
+$('upd-later').onclick = () => showNotice(null);
+
 function renderUpdate(u: UpdateInfo | null) {
   lastUpdate = u;
   const b = $<HTMLButtonElement>('tb-update');
@@ -430,10 +465,18 @@ function renderUpdate(u: UpdateInfo | null) {
   const v = u.version;
   b.textContent = u.state === 'ready' ? T('⬆ v{v} ready · Restart', { v }) : u.state === 'portable' ? T('⬆ New version v{v}', { v }) : T('⬇ Downloading v{v}…', { v });
   b.disabled = u.state === 'downloading';
-  b.onclick = () => void api.invoke(u.state === 'ready' ? 'update:install' : 'update:open');
+  if (u.state === 'downloading' || u.state === 'available') return;
+  const make = (): Notice => ({ kind: u.state === 'ready' ? 'ready' : 'portable', version: u.version, notes: u.notes ?? [] });
+  b.onclick = () => showNotice(notice && notice.kind !== 'done' ? null : make());
+  if (running) return;                  // en plena reunión no se tapa nada: la tarjeta sale sola al terminarla (el botón de la barra ya avisa)
+  const key = `${u.state}:${u.version}`;
+  try {
+    if (localStorage.getItem('upd-seen') !== key) { localStorage.setItem('upd-seen', key); showNotice(make()); }
+  } catch { /* sin almacenamiento: queda el botón de la barra */ }
 }
 api.on('update', renderUpdate);
 void api.invoke('update:get').then(renderUpdate);
+void api.invoke('whatsnew:get').then((w: { version: string; notes: Change[] } | null) => { if (w && !notice) showNotice({ kind: 'done', version: w.version, notes: w.notes }); });
 
 // ---------- Cuota de la IA ----------
 let lastUsage: Usage | null = null;

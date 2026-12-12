@@ -25,6 +25,17 @@
       </div>
     </div>
 
+    <!-- Aviso de actualización: qué trae la versión nueva (y, tras instalarla, qué cambió) -->
+    <div class="upd" id="upd-card" role="dialog" aria-live="polite" hidden>
+      <div class="upd-head">
+        <span class="upd-ic"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg></span>
+        <div><h3 id="upd-title"></h3><p id="upd-sub"></p></div>
+        <button class="upd-x" id="upd-x" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="upd-body" id="upd-news"><h4>What's new</h4><ul class="upd-list" id="upd-list"></ul></div>
+      <div class="upd-actions"><button class="cta small" id="upd-go"></button><button class="ghost" id="upd-later">Later</button></div>
+    </div>
+
     <div class="shell">
       <aside>
         <nav>

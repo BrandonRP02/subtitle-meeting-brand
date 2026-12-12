@@ -879,3 +879,19 @@ api.on('settings', () => setTimeout(() => {
   if (!copShown) copIdle();
   if (!coPractice.started()) coPractice.idle();
 }, 0));
+
+// ---------- Escala según el tamaño de la ventana ----------
+// Con la ventana pequeña el contenido se amplía un 14 % (se lee mejor); al maximizar ya hay sitio de sobra y esa
+// ampliación se veía enorme, así que baja hasta 1 y solo vuelve a subir un poco en pantallas muy grandes.
+export const zoomFor = (width: number) =>
+  width <= 1150 ? 1.14 : width < 1500 ? 1.14 - ((width - 1150) / 350) * 0.14 : Math.min(1.1, 1 + Math.max(0, width - 1800) / 7600);
+let zoomNow = 0, zoomRaf = 0;
+function fitZoom() {
+  zoomRaf = 0;
+  const z = Math.round(zoomFor(window.innerWidth) * 1000) / 1000;
+  if (z === zoomNow) return;
+  zoomNow = z;
+  document.documentElement.style.setProperty('--prep-zoom', String(z));
+}
+fitZoom();
+window.addEventListener('resize', () => { if (!zoomRaf) zoomRaf = requestAnimationFrame(fitZoom); });

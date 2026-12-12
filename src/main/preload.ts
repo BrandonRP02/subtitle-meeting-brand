@@ -8,7 +8,7 @@ const INVOKE = new Set([
   'meetings:speaker', 'meetings:search', 'meetings:ask',
   'export:markdown', 'export:pdf', 'export:email', 'export:notion', 'notion:setToken', 'notion:status',
   'calendar:setUrl', 'calendar:status', 'calendar:upcoming',
-  'usage:get', 'setup:state', 'setup:run', 'update:get', 'update:install', 'update:open', 'fullscreen:get',
+  'usage:get', 'setup:state', 'setup:run', 'update:get', 'update:install', 'update:open', 'whatsnew:get', 'whatsnew:done', 'fullscreen:get',
   'win:state', 'win:minimize', 'win:maximize', 'win:bounds', 'win:setBounds', 'win:close', 'win:mini', 'win:pin', 'backdrop:get',
   // entrevistas y estudio
   'prep:docs:list', 'prep:docs:get', 'prep:docs:add', 'prep:docs:delete', 'prep:docs:import', 'prep:docs:importData',

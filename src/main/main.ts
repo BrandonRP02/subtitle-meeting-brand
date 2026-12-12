@@ -19,7 +19,8 @@ import { askContext, chunkMeetings, recentChunks, search } from './search';
 import { exportEmail, exportMarkdown, exportNotion, exportPdf } from './export';
 import { detectHardware, runSetup, VAD_MODEL } from './setup';
 import { chooseSpeech, lighterModel, modelLabel, modelRank, shouldLighten } from './speech-core';
-import { installUpdate, startUpdater, type UpdateInfo } from './updater';
+import { dismissWhatsNew, installUpdate, justUpdated, startUpdater, type UpdateInfo } from './updater';
+import { notesFor } from './release-notes';
 import { registerPrepIpc } from './prep-ipc';
 import { getLang, locale, setLang, T } from '../i18n';
 
@@ -44,6 +45,8 @@ const redactor = new Redactor({ pii: true, terms: [] });
 let fullscreen: FullscreenWatch | null = null;
 let calendar: CalendarService | null = null;
 let updateInfo: UpdateInfo | null = null;
+/** La actualización tal como la ve la interfaz: con las novedades en el idioma elegido. */
+const updateView = () => updateInfo && { ...updateInfo, notes: notesFor(updateInfo.notes, getLang()) };
 let setupState: SetupProgress | null = null; // descarga del motor de voz en curso (primer arranque)
 
 // ---------- Ventanas ----------
@@ -705,7 +708,9 @@ function registerIpc() {
   ipcMain.handle('usage:get', usageInfo);
   ipcMain.handle('setup:state', () => setupState);
   ipcMain.handle('setup:run', () => { void startSetup(); });
-  ipcMain.handle('update:get', () => updateInfo);
+  ipcMain.handle('update:get', () => updateView());
+  ipcMain.handle('whatsnew:get', () => { const j = justUpdated(); return j && { version: j.version, notes: notesFor(j.notes, getLang()) }; });
+  ipcMain.handle('whatsnew:done', () => dismissWhatsNew());
   ipcMain.handle('update:install', () => installUpdate());
   ipcMain.handle('update:open', () => updateInfo && shell.openExternal(updateInfo.url));
   ipcMain.handle('fullscreen:get', () => ({ active: !!fullscreen?.active, game: !!fullscreen?.game }));
@@ -840,7 +845,7 @@ app.whenReady().then(() => {
 
   // Primer arranque: descarga el motor de voz si falta. Actualizaciones automáticas (app instalada).
   void startSetup();
-  if (settings.autoUpdate) startUpdater((u) => { updateInfo = u; send('update', u); });
+  if (settings.autoUpdate) startUpdater((u) => { updateInfo = u; send('update', updateView()); });
   globalShortcut.register('CommandOrControl+Shift+M', () => setMini(!mini)); // alternar modo mini desde cualquier app
 });
 
