@@ -55,6 +55,7 @@ It also includes four tabs for **interviews, studying, teaching and meeting skil
 
 ### Live meetings
 - **Live captions in English and Spanish**, transcribed **on your own PC** with Whisper: your voice never leaves your machine.
+- **Fast on any PC:** the app picks the speech model your computer can run in real time (a large one with a capable NVIDIA graphics card, a smaller one on the processor), skips silence instead of guessing, and drops text Whisper invents from noise ("Thanks for watching", looping phrases, other alphabets, stray sounds). If the graphics card cannot be used, it switches to the processor on its own, and if captions fall behind it moves to a lighter model for the next call.
 - **Two sources:** the audio of the call ("Other person") and your microphone ("You"), with an echo filter so the other person is not repeated as you.
 - **Each participant on their own:** voices are grouped into Person 1, Person 2… with their own color. Name them with one click and the name is used in captions, suggestions, summaries and search.
 - **Live translation** between Spanish and English under each sentence.

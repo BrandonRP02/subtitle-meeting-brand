@@ -2,7 +2,6 @@ import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import os from 'node:os';
 import { isProvider, providerInfo, type CaptionEvent, type EngineStatus, type KeyState, type Meeting, type Settings, type SetupProgress, type Source, type UpcomingEvent, type Usage } from '../shared';
 import { Whisper, whisperExe, whisperModelPath } from './whisper';
 import { ask, briefTerms, currentTurn, suggest, summarize, translate, updateBrief } from './llm';
@@ -18,7 +17,8 @@ import { CalendarService } from './calendar';
 import type { CalEvent } from './ics';
 import { askContext, chunkMeetings, recentChunks, search } from './search';
 import { exportEmail, exportMarkdown, exportNotion, exportPdf } from './export';
-import { CPU_MODEL, GPU_MODEL, hasNvidia, runSetup, VAD_MODEL } from './setup';
+import { detectHardware, runSetup, VAD_MODEL } from './setup';
+import { chooseSpeech, lighterModel, modelLabel, modelRank, shouldLighten } from './speech-core';
 import { installUpdate, startUpdater, type UpdateInfo } from './updater';
 import { registerPrepIpc } from './prep-ipc';
 import { getLang, locale, setLang, T } from '../i18n';
@@ -27,6 +27,7 @@ let win: BrowserWindow | null = null;
 let overlay: BrowserWindow | null = null;
 let settings: Settings;
 const whisper = new Whisper();
+whisper.onFallback = () => send('notice', T('The graphics card could not be used, so captions now run on the processor and may lag. The next call will use a lighter speech model.'));
 
 let meeting: Meeting | null = null;
 let suggestAbort: AbortController | null = null;
@@ -219,15 +220,42 @@ async function setupPlan() {
   const needBinary = !existsSync(whisperExe());
   const needVad = !existsSync(resPath('models', VAD_MODEL));
   let needModel: string | null = existsSync(whisperModelPath(settings)) ? null : settings.whisperModel;
-  const gpu = await hasNvidia();
-  // Sin GPU NVIDIA, el modelo grande iría lento: se usa uno más pequeño (si el usuario no eligió otro a mano)
-  if (needModel === GPU_MODEL && !gpu) {
-    settings.whisperModel = CPU_MODEL;
-    settings.whisperThreads = Math.max(2, Math.min(6, Math.floor(os.cpus().length / 2)));
+  const hw = await detectHardware();
+  const pick = chooseSpeech(hw);
+  // El modelo por defecto es el grande, que solo va rápido con una GPU capaz: cada PC arranca con el que aguanta
+  // (un modelo puesto a mano que no está en la escalera, como «medium», no se toca)
+  if (needModel && modelRank(pick.model) >= 0 && modelRank(needModel) > modelRank(pick.model)) {
+    settings.whisperModel = pick.model;
+    settings.whisperThreads = pick.threads;
     saveSettings(settings);
-    needModel = existsSync(whisperModelPath(settings)) ? null : CPU_MODEL;
+    needModel = existsSync(whisperModelPath(settings)) ? null : pick.model;
   }
-  return { gpu, needBinary, needVad, needModel };
+  return { gpu: hw.gpu, needBinary, needVad, needModel };
+}
+
+/** La GPU no se pudo usar: desde ahora el motor va por la CPU, con el modelo que ese procesador aguanta. Devuelve true si falta descargarlo. */
+async function adaptToCpu(): Promise<boolean> {
+  whisper.useCpu();
+  const pick = chooseSpeech(await detectHardware(true));
+  if (modelRank(settings.whisperModel) > modelRank(pick.model) && modelRank(pick.model) >= 0) {
+    settings.whisperModel = pick.model;
+    settings.whisperThreads = pick.threads;
+    saveSettings(settings); send('settings', settings);
+  }
+  if (existsSync(whisperModelPath(settings))) return false;
+  void startSetup();
+  return true;
+}
+
+/** Si las frases finales llegaron tarde durante la llamada, la siguiente usa un modelo un escalón más ligero (se descarga una vez). */
+function lightenIfSlow(lags: number[]) {
+  if (!shouldLighten(lags)) return;
+  const next = lighterModel(settings.whisperModel);
+  if (!next) return;
+  settings.whisperModel = next;
+  saveSettings(settings); send('settings', settings);
+  send('notice', T('Captions were running behind on this PC, so the next call will use a lighter speech model ({m}). It downloads once.', { m: modelLabel(next) }));
+  void startSetup();
 }
 
 let setupRun: Promise<void> | null = null;
@@ -567,6 +595,12 @@ function registerIpc() {
       keepAlive = setInterval(() => void warmProvider(settings), 50000);
     }
     await whisper.start(settings);
+    // La GPU no sirvió en este PC: se pasa al modelo de CPU (y si no está descargado, se baja ahora)
+    if (whisper.gpuFailed) {
+      whisper.stop();
+      if (await adaptToCpu()) throw new Error(T('This PC cannot use its graphics card for speech, so the speech engine will run on the processor with a lighter model. It is downloading now (first time only); try again when it finishes.'));
+      await whisper.start(settings);
+    }
     otherSegs.clear(); lastText.other = ''; lastText.me = ''; lastSugKey = ''; lastGood = []; shown = []; readBuf = '';
     meetingTopic = String(topic ?? '').trim().slice(0, 300); brief = ''; terms = []; briefIdx = 0; briefAt = 0; history = ''; historyFrom = '';
     const now = new Date().toLocaleString(locale());
@@ -590,7 +624,9 @@ function registerIpc() {
     const m = meeting; meeting = null;
     // Libera VRAM y RAM y detiene la conexión con el proveedor (también si el inicio de la reunión falló a medias)
     overlay?.close();
+    const lags = whisper.takeLags(), gpuFailed = whisper.gpuFailed;
     whisper.stop();
+    if (gpuFailed) void adaptToCpu(); else lightenIfSlow(lags);
     if (keepAlive) { clearInterval(keepAlive); keepAlive = null; }
     setShortcuts(false);
     if (trTimer) { clearTimeout(trTimer); trTimer = null; } trQueue = [];

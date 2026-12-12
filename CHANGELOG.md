@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Speech engine that works on any PC:** the model is now chosen from your hardware: the large model only with a capable NVIDIA graphics card (4 GB or more, up-to-date driver), a smaller one on the processor (measured: the large model takes about 1 s per sentence on a 4 GB graphics card but over 30 s on the processor alone). If the graphics card cannot start the engine, or the engine stops half-way, it restarts on the processor by itself and moves to a lighter model; if captions keep arriving more than 3 s late during a call, the next call uses a lighter model (it downloads once).
+- **Fewer made-up words:** silence and near-silent clips are no longer sent to Whisper (faster, and nothing to invent); every segment is judged on its own confidence; sound tags (`[Music]`, `♪`), video credits ("Subtitles by the Amara.org community", "Thanks for watching", "Suscríbete"), text in other alphabets, a phrase repeated in a loop, an echo of the context given to Whisper and stray fillers ("um", "you") are removed, and short polite phrases ("Thank you") are dropped only when Whisper is not sure. Real speech is left untouched.
+- **Clearer start-up errors:** if the speech engine closes at start, the message says so (with the exit code and the Visual C++ runtime hint) instead of waiting a minute for a timeout.
+- 20 new tests (142 in total).
+
 ## v0.4.0
 
 **Download:** `Subtitle-Copilot-Setup-0.4.0.exe`. If you already have v0.3.x installed, the app offers the update on its own. Your settings carry over: if you used the local AI (Ollama), the app switches to Google Gemini and asks for an API key.

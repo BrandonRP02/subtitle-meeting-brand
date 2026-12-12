@@ -1,18 +1,18 @@
 // Primer arranque: descarga el motor de voz (whisper.cpp) y sus modelos en la carpeta de datos del usuario.
-// Así el instalador pesa ~100 MB en vez de ~900 MB, y cada PC baja solo lo que necesita: con GPU NVIDIA, el binario con
-// CUDA y el modelo grande (large-v3-turbo); sin ella, el binario para CPU y un modelo más pequeño que va fluido.
+// Así el instalador pesa ~100 MB en vez de ~900 MB, y cada PC baja solo lo que necesita: con una GPU NVIDIA capaz, el binario con
+// CUDA y el modelo grande (large-v3-turbo); si no, el binario para CPU y el modelo que ese procesador aguanta (ver speech-core.ts).
 import { app } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import os from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebStream } from 'node:stream/web';
 import type { SetupProgress } from '../shared';
 import { T } from '../i18n';
+import { parseNvidiaSmi, type Hardware } from './speech-core';
 
-export const GPU_MODEL = 'ggml-large-v3-turbo-q5_0.bin';
-export const CPU_MODEL = 'ggml-small-q5_1.bin';
 export const VAD_MODEL = 'ggml-silero-v5.1.2.bin';
 
 /** Carpeta donde se descargan los recursos (escribible sin permisos de administrador). */
@@ -20,9 +20,23 @@ export const downloadDir = () => join(app.getPath('userData'), 'resources');
 
 const UA = { 'User-Agent': 'subtitle-copilot' };
 
-/** ¿Hay una GPU NVIDIA utilizable? (nvidia-smi viene con el controlador). */
-export const hasNvidia = () => new Promise<boolean>((res) =>
-  execFile('nvidia-smi', ['-L'], { windowsHide: true, timeout: 5000 }, (err, out) => res(!err && /GPU \d/.test(String(out)))));
+const smi = (args: string[]) => new Promise<string | null>((res) =>
+  execFile('nvidia-smi', args, { windowsHide: true, timeout: 5000 }, (err, out) => res(err ? null : String(out))));
+
+/**
+ * Qué trae este PC: una GPU NVIDIA que el motor pueda usar (con su memoria), procesadores y RAM. nvidia-smi viene con el controlador;
+ * los controladores viejos no conocen todos los campos, así que se prueba con menos. `cpuOnly`: ignorar la GPU (porque ya falló).
+ */
+export async function detectHardware(cpuOnly = false): Promise<Hardware> {
+  const base = { cores: os.cpus().length || 1, ramMB: Math.round(os.totalmem() / 1048576) };
+  if (cpuOnly) return { ...base, gpu: false, vramMB: 0 };
+  for (const fields of [['memory.total', 'compute_cap', 'driver_version'], ['memory.total', 'driver_version']]) {
+    const out = await smi([`--query-gpu=${fields.join(',')}`, '--format=csv,noheader,nounits']);
+    if (out?.trim()) return { ...base, ...parseNvidiaSmi(out, fields) };
+  }
+  const list = await smi(['-L']);
+  return { ...base, gpu: !!list && /GPU \d/.test(list), vramMB: 0 };
+}
 
 /** Descarga con reanudación (Range) y reintentos. Informa el progreso. */
 async function download(url: string, dest: string, onProgress: (got: number, total: number) => void, signal?: AbortSignal) {
