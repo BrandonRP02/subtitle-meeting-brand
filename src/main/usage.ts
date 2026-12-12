@@ -1,4 +1,4 @@
-// Contador de uso de Gemini: peticiones y tokens del día. La cuota gratuita de Google se reinicia a medianoche, hora del
+// Contador de uso de la IA: peticiones y tokens del día. La cuota gratuita de Google se reinicia a medianoche, hora del
 // Pacífico, así que el "día" se cuenta en esa zona. Se guarda en disco para que sobreviva a reinicios de la app.
 import { app } from 'electron';
 import { join } from 'node:path';
@@ -26,13 +26,13 @@ function load(): Day {
 export const usageToday = (): Day => ({ ...load() });
 export const onUsage = (fn: (d: Day) => void) => { listener = fn; };
 
-/** Anota una petición a Gemini (y sus tokens, cuando la respuesta los informa). */
-export function recordGemini(tokens = 0) {
+/** Anota una petición al proveedor de IA (y sus tokens, cuando la respuesta los informa). */
+export function recordRequest(tokens = 0) {
   const d = load();
   d.requests++;
   d.tokens += tokens;
   listener({ ...d });
-  if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; try { writeFileSync(file(), JSON.stringify(cur)); } catch { /* sin disco */ } }, 3000);
+  if (!saveTimer) { saveTimer = setTimeout(() => { saveTimer = null; try { writeFileSync(file(), JSON.stringify(cur)); } catch { /* sin disco */ } }, 3000); saveTimer.unref?.(); }
 }
 /** Suma tokens a la última petición (llegan al final del streaming). */
 export function addTokens(tokens: number) {

@@ -14,7 +14,7 @@ export const STUDY_KINDS: DocKind[] = ['notes', 'qa', 'assignment'];
 
 // ───────────────────────── Tarjetas ─────────────────────────
 const LABELS = /^(?:note|nota|example|ejemplo|tip|warning|important|importante|source|fuente|see|ver|definition|definicion|answer|respuesta|question|pregunta|q|a|p|r|step|paso|figure|figura|table|tabla|page|pagina|total|date|fecha|time|hora|name|nombre|email|tel|phone|http|https|remember|recuerda|recordatorio|summary|resumen|conclusion|objective|objetivo|goal|task|tarea|key|clave|hint|pista|advertencia|attention|atencion|observation|observacion)\b/i;
-const PRONOUN = /^(?:this|that|these|those|it|they|he|she|there|which|what|who|how|why|when|here|all|some|many|most|each|every|both|any|several|esto|eso|esta|este|estos|estas|ese|esa|esos|esas|ello|ella|ellos|ellas|aqui|alli|que|cuando|todo|todos|todas|algunos|algunas|muchos|muchas|cada)\b/i;
+const PRONOUN = /^(?:about|around|approximately|roughly|nearly|almost|aproximadamente|alrededor|casi|this|that|these|those|it|they|he|she|there|which|what|who|how|why|when|here|all|some|many|most|each|every|both|any|several|esto|eso|esta|este|estos|estas|ese|esa|esos|esas|ello|ella|ellos|ellas|aqui|alli|que|cuando|todo|todos|todas|algunos|algunas|muchos|muchas|cada)\b/i;
 const EN_DEF = /^([\p{Lu}][\p{L}\p{N}\s\-/()]{1,60}?)\s+(is|are|refers to|means|is defined as|can be defined as|is called|is known as|stands for)\s+(.{12,320}?)\.?$/u;
 const ES_DEF = /^([\p{Lu}][\p{L}\p{N}\s\-/()]{1,60}?)\s+(es|son|se define como|se refiere a|significa|se llama|se conoce como|consiste en)\s+(.{12,320}?)\.?$/u;
 const COLON = /^([\p{Lu}][^:.;!?\n]{1,50}?)\s*:\s+(.{20,400})$/u;
@@ -31,8 +31,8 @@ function decap(term: string, text: string): string {
 }
 
 function plausibleTerm(t: string): boolean {
-  const n = t.trim().split(/\s+/).length;
-  return n >= 1 && n <= 6 && !LABELS.test(norm(t)) && !PRONOUN.test(norm(t)) && !/^\d+$/.test(t.trim()) && t.trim().length >= 2;
+  const words = t.trim().split(/\s+/), n = words.length;
+  return n >= 1 && n <= 6 && !words.some((w) => /^\d+(?:[.,]\d+)?$/.test(w)) && !LABELS.test(norm(t)) && !PRONOUN.test(norm(t)) && !/^\d+$/.test(t.trim()) && t.trim().length >= 2;
 }
 
 interface DefHit { term: string; plural: boolean; def: string; sentence: string }
@@ -40,6 +40,7 @@ interface DefHit { term: string; plural: boolean; def: string; sentence: string 
 function definitionIn(sentence: string): DefHit | null {
   const s = sentence.replace(BULLET_START, '').replace(/\*\*|__/g, '').trim();
   if (s.length > 400) return null;
+  if (sentencesOf(s).length > 1) return null;                 // una línea con varias frases: ya se prueba cada frase por separado
   const m = s.match(EN_DEF) ?? s.match(ES_DEF);
   if (m && plausibleTerm(m[1])) return { term: m[1].trim(), plural: /^(are|son)$/i.test(m[2]), def: m[3].trim(), sentence: s };
   const c = s.match(COLON) ?? s.match(DASH);
@@ -131,6 +132,22 @@ export function cardsFromDoc(d: StudyDoc): Card[] {
     const front = detectLang(sec.body) === 'es' ? `Explica con tus palabras: ${sec.heading}` : `Explain in your own words: ${sec.heading}`;
     push(mkCard(d, 'topic', front, clip(sec.body, 700), sec.heading));
     topics++;
+  }
+  return out;
+}
+
+/** Definiciones que contiene un texto («X es …», «X: …»): término, definición y frase original. */
+export function definitionsIn(text: string, max = 40): { term: string; def: string; sentence: string; plural: boolean }[] {
+  const out: { term: string; def: string; sentence: string; plural: boolean }[] = [];
+  const seen = new Set<string>();
+  for (const sec of splitSections(text)) {
+    for (const c of [...sec.body.split('\n'), ...sentencesOf(sec.body)]) {
+      const h = definitionIn(c);
+      if (!h || seen.has(norm(h.term))) continue;
+      seen.add(norm(h.term));
+      out.push({ ...h, term: decap(h.term, text) });
+      if (out.length >= max) return out;
+    }
   }
   return out;
 }

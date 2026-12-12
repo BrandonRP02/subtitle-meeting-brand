@@ -67,6 +67,29 @@ test('importar: lee archivos de texto, informa de los que no puede y respeta la 
   assert.deepEqual(await call('prep:docs:import', 'notes', ''), { added: [], errors: [] });   // cuadro cancelado
 });
 
+test('arrastrar archivos: .pdf y .docx llegan como bytes; se rechazan los datos raros y los archivos enormes', async () => {
+  const pdf = Buffer.from(`%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
+4 0 obj << /Length 64 >>
+stream
+BT /F1 12 Tf 72 700 Td (A vector has magnitude and direction.) Tj ET
+endstream
+endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> endobj
+trailer << /Root 1 0 R >>
+%%EOF`, 'latin1');
+  const meta = await call('prep:docs:importData', { name: 'C:\\x\\Vectors.pdf', kind: 'notes', subject: 'Physics', data: new Uint8Array(pdf) });
+  assert.equal(meta.title, 'Vectors');                       // solo el nombre, sin ruta ni extensión
+  assert.equal(meta.subject, 'Physics');
+  assert.match((await call('prep:docs:get', meta.id)).text, /A vector has magnitude and direction\./);
+  await assert.rejects(call('prep:docs:importData', { name: 'a.pdf', kind: 'notes', data: 'no son bytes' }), /Unsupported file type/);
+  await assert.rejects(call('prep:docs:importData', { name: 'a.pdf', kind: 'notes', data: new Uint8Array(26_000_000) }), /too large/);
+  await assert.rejects(call('prep:docs:importData', { name: 'scan.pdf', kind: 'notes', data: new Uint8Array(Buffer.from('%PDF-1.4 solo imágenes')) }), /No readable text/);
+  await call('prep:docs:delete', meta.id);
+});
+
 test('oferta frente a CV: habilidades que coinciden y las que faltan', async () => {
   const r = await call('prep:iv:gap');
   assert.equal(r.job, 'Backend Engineer');
@@ -141,4 +164,49 @@ test('reiniciar: el progreso de entrevistas no toca las tarjetas, y al revés', 
   assert.ok(Object.keys(saved.srs).length > 0 && Object.keys(saved.srs).every((k) => k.startsWith('k')));
   await call('prep:reset', 'study');
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'data', 'prep.json'), 'utf8')).srs, {});
+});
+
+test('enseñar: temas, plan de clase con Markdown, guardar en disco y errores claros', async () => {
+  for (const d of await call('prep:docs:list')) await call('prep:docs:delete', d.id);     // biblioteca vacía: no hay apuntes de los otros ensayos
+  await assert.rejects(call('prep:teach:plan', { minutes: 45 }), /No notes to plan a lesson from/);
+  const doc = await call('prep:docs:add', { kind: 'notes', title: 'Cell notes', subject: 'Biology', text: NOTES });
+  const topics = await call('prep:teach:topics', 'Biology');
+  assert.deepEqual(topics.map((t: { heading: string }) => t.heading), ['Cell biology', 'Osmosis', 'Photosynthesis']);
+  assert.deepEqual(await call('prep:teach:topics', 'Chemistry'), []);
+  const r = await call('prep:teach:plan', { subject: 'Biology', topic: topics[1].id, minutes: 9999, audience: 'nope' });
+  assert.equal(r.plan.title, 'Osmosis');
+  assert.equal(r.plan.minutes, 180);                          // se acota
+  assert.equal(r.plan.audience, 'general');                   // un valor raro cae al público general
+  assert.match(r.markdown, /^# Lesson plan: Osmosis/);
+  assert.equal(await call('prep:teach:save', { subject: 'Biology', topic: topics[1].id, minutes: 30 }), null);   // sin elegir archivo: cancela
+  const file = join(dir, 'plan.md');
+  dialog.saveTo = file;
+  try {
+    assert.equal(await call('prep:teach:save', { subject: 'Biology', topic: topics[2].id, minutes: 30 }), file);
+    assert.match(readFileSync(file, 'utf8'), /^# Lesson plan: Photosynthesis/);
+  } finally { dialog.saveTo = ''; }
+  await call('prep:docs:delete', doc.id);
+});
+
+test('reuniones: hábitos desde las reuniones guardadas, agenda y práctica de situaciones', async () => {
+  const o = await call('prep:coach:overview');
+  assert.deepEqual(o, { meetings: [], habits: { good: [], work: [] }, skipped: 0 });
+  const a = await call('prep:coach:agenda', { goal: 'Decide the launch date', topics: 'Budget\nRisks\n', minutes: 45, kind: 'decision', lang: 'en' });
+  assert.equal(a.plan.items.length, 4);
+  assert.equal(a.plan.items.reduce((s: number, it: { minutes: number }) => s + it.minutes, 0), 45);
+  assert.match(a.markdown, /^# Decide the launch date/);
+  const bad = await call('prep:coach:agenda', { goal: 'x', topics: ['A'], minutes: 'abc', kind: 'weird', lang: 'fr' });
+  assert.equal(bad.plan.minutes, 30);                          // minutos y tipo inválidos: valores por defecto
+  const file = join(dir, 'agenda.md');
+  dialog.saveTo = file;
+  try {
+    assert.equal(await call('prep:coach:save', { goal: 'Plan Q3', topics: ['Hiring'], minutes: 30, kind: 'status', lang: 'en' }), file);
+    assert.match(readFileSync(file, 'utf8'), /^# Plan Q3/);
+  } finally { dialog.saveTo = ''; }
+  // «Work meetings» es un tipo más de la práctica de entrevistas
+  const p = await call('prep:iv:start', { level: 'all', cat: 'meeting', count: 30, lang: 'en' });
+  assert.equal(p.questions.length, 12);
+  assert.ok(p.questions.every((q: { cat: string }) => q.cat === 'meeting'));
+  const fb = await call('prep:iv:evaluate', { id: p.questions[0].id, answer: 'First I thank everybody, then I state the goal of the meeting in one sentence, the agenda and the time we have, and who takes notes.' });
+  assert.ok(fb.feedback.score > 40, `score ${fb.feedback.score}`);
 });

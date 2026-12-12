@@ -20,3 +20,9 @@ resources/models/
 Thumbs.db
 .DS_Store
 .test-dist/
+
+# Claves y certificados: nunca se suben
+*.key
+*.pem
+*.pfx
+*.p12

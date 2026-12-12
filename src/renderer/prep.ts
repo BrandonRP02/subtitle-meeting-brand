@@ -1,6 +1,6 @@
 // Pestañas «Interview» y «Study»: práctica de entrevista, documentos, progreso, tarjetas, cuestionarios, búsqueda en tus
 // apuntes y desglose de tareas. Toda la lógica (preguntas, evaluación, repaso) vive en el proceso principal y no usa IA.
-import type { AssignItem, Card, Coverage, DocMeta, Feedback, GapReport, InterviewStats, Passage, Question, QuizItem } from '../shared';
+import type { AgendaPlan, AssignItem, Card, CoachOverview, CoachStats, CoachTips, Coverage, DocMeta, Feedback, GapReport, InterviewStats, LessonPlan, LessonTopic, Passage, Question, QuizItem } from '../shared';
 import { getLang, T } from '../i18n';
 
 const api = window.api;
@@ -12,7 +12,7 @@ const tags = (items: string[], cls = '') => (items.length ? `<div class="tags">$
 const levelName = (l: number) => (l === 1 ? T('Basic') : l === 2 ? T('Intermediate') : T('Advanced'));
 const catName = (c: string) => ({
   intro: T('About you'), behavioral: T('Behavioral (STAR)'), situational: T('Situational'), thinking: T('Problem solving'),
-  closing: T('Closing'), docs: T('From my CV and job posting'), custom: T('My own question banks'),
+  closing: T('Closing'), meeting: T('Work meetings'), docs: T('From my CV and job posting'), custom: T('My own question banks'),
 } as Record<string, string>)[c] ?? c;
 const kindName = (k: string) => (k === 'cv' ? T('CV') : k === 'job' ? T('Job posting') : k === 'iq' ? T('Question bank') : k === 'qa' ? T('Q&A') : k === 'assignment' ? T('Assignment') : T('Notes'));
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -228,14 +228,35 @@ function bindDocForm(p: { kind: string; title: string; subject?: string; text: s
       await after();
     } catch (e) { say(errMsg(e)); }
   };
+  const report = async (r: { added: DocMeta[]; errors: string[] }) => {
+    say(r.errors.length ? r.errors.join(' · ') : r.added.length ? T('{n} file(s) added ✓', { n: r.added.length }) : '', !r.errors.length && r.added.length > 0);
+    if (r.added.length) await after();
+  };
+  const kindVal = () => ($(p.kind) as HTMLSelectElement).value;
+  const subjectVal = () => (p.subject ? $<HTMLInputElement>(p.subject).value : '');
   $<HTMLButtonElement>(p.imp).onclick = async (ev) => {
     try {
-      const r = await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:docs:import', ($(p.kind) as HTMLSelectElement).value, p.subject ? $<HTMLInputElement>(p.subject).value : '') as Promise<{ added: DocMeta[]; errors: string[] }>);
-      if (!r) return;
-      say(r.errors.length ? r.errors.join(' · ') : r.added.length ? T('{n} file(s) added ✓', { n: r.added.length }) : '', !r.errors.length && r.added.length > 0);
-      if (r.added.length) await after();
+      const r = await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:docs:import', kindVal(), subjectVal()) as Promise<{ added: DocMeta[]; errors: string[] }>);
+      if (r) await report(r);
     } catch (e) { say(errMsg(e)); }
   };
+  // Arrastrar archivos (.txt, .md, .docx, .pdf) sobre el formulario: se leen aquí y viajan como bytes
+  const zone = $(p.add).closest<HTMLElement>('.form')!;
+  const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+  zone.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); zone.classList.add('drop'); } });
+  zone.addEventListener('dragleave', (e) => { if (!zone.contains(e.relatedTarget as Node | null)) zone.classList.remove('drop'); });
+  zone.addEventListener('drop', async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    zone.classList.remove('drop');
+    const files = [...(e.dataTransfer?.files ?? [])];
+    const res: { added: DocMeta[]; errors: string[] } = { added: [], errors: [] };
+    for (const f of files) {
+      try { res.added.push(await api.invoke('prep:docs:importData', { name: f.name, kind: kindVal(), subject: subjectVal(), data: new Uint8Array(await f.arrayBuffer()) })); }
+      catch (err) { res.errors.push(`${f.name}: ${errMsg(err)}`); }
+    }
+    await report(res);
+  });
 }
 
 // ---------- Progreso ----------
@@ -517,4 +538,183 @@ api.on('settings', () => setTimeout(() => {
     const p = activePane('st-seg');
     if (p === 'lib' || (p === 'cards' && document.getElementById('stc-go')) || (p === 'quiz' && document.getElementById('stq-go'))) showSt(p);
   }
+}, 0));
+
+// ═══════════════════════════ ENSEÑAR ═══════════════════════════
+// El plan de clase se construye en el proceso principal con tus apuntes (sin IA); aquí solo se muestra y se ensaya.
+const audName = (a: string) => (a === 'beginners' ? T('Beginners') : a === 'advanced' ? T('Advanced') : T('General audience'));
+const bullets = (items: string[]) => `<ul>${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+const covHtml = (c: Coverage) => (c.words < 3 ? '' : `<div class="score ${c.pct >= 70 ? 'good' : c.pct >= 40 ? 'mid' : 'low'}"><div class="score-num">${c.pct}<small>%</small></div><div class="meter"><i style="width:${c.pct}%"></i></div></div>
+  <p class="muted small">${esc(T('of the ideas are in your draft ({n} words).', { n: c.words }))}</p>
+  ${c.miss.length ? `<div class="box"><h4>${esc(T('Missing from your draft'))}</h4>${tags(c.miss, 'bad')}</div>` : ''}
+  ${c.hit.length ? `<div class="box"><h4>${esc(T('Already covered'))}</h4>${tags(c.hit, 'ok')}</div>` : ''}`);
+
+let tcSubject = '';
+let tcShown = false;                      // hay un plan en pantalla
+const tstage = () => $('tc-stage');
+const tcArgs = () => ({ subject: tcSubject, topic: $<HTMLSelectElement>('tc-topic').value, minutes: Number($<HTMLSelectElement>('tc-min').value), audience: $<HTMLSelectElement>('tc-aud').value });
+
+function tcIdle(hasNotes: boolean) {
+  tcShown = false;
+  tstage().innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3zM8 20h8M12 16v4M7 8h6M7 11h4"/></svg>
+    <p>${esc(hasNotes ? T('Choose a topic and the length of the class, then press «Prepare the class».') : T('No notes yet. Add your notes in Study › Library (type, paste or drop .txt, .md, .docx and .pdf files) and every heading becomes a topic you can teach.'))}</p></div>`;
+}
+
+async function tcLoad() {
+  const docs: DocMeta[] = (await api.invoke('prep:docs:list')).filter((d: DocMeta) => d.kind === 'notes');
+  const subs = [...new Set(docs.map((d) => d.subject).filter(Boolean))].sort();
+  if (tcSubject && !subs.includes(tcSubject)) tcSubject = '';
+  $('tc-subject').innerHTML = `<option value="">${esc(T('All subjects'))}</option>` + subs.map((s) => `<option value="${esc(s)}"${s === tcSubject ? ' selected' : ''}>${esc(s)}</option>`).join('');
+  const topics: LessonTopic[] = await api.invoke('prep:teach:topics', tcSubject);
+  const sel = $<HTMLSelectElement>('tc-topic');
+  const keep = sel.value;
+  sel.innerHTML = `<option value="">${esc(T('The whole subject'))}</option>` + topics.map((t) => `<option value="${esc(t.id)}">${esc(t.heading)} · ${esc(t.doc)} (${esc(T('{n} words', { n: t.words }))})</option>`).join('');
+  sel.value = topics.some((t) => t.id === keep) ? keep : '';
+  if (!tcShown) tcIdle(topics.length > 0);
+}
+
+async function tcGenerate() {
+  try {
+    const r: { plan: LessonPlan; markdown: string } = await api.invoke('prep:teach:plan', tcArgs());
+    tcRender(r.plan, r.markdown);
+  } catch (e) { tcShown = false; tstage().innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; }
+}
+
+function tcRender(p: LessonPlan, md: string) {
+  tcShown = true;
+  const fit = p.fit.verdict === 'long' ? T('Your notes for this topic take about {a} minutes to explain, and you have {b} for the explanation: choose a narrower topic or a longer class.', { a: p.fit.spoken, b: p.fit.direct })
+    : p.fit.verdict === 'short' ? T('Your notes cover about {a} minutes of the {b} you have for the explanation: add examples or activities to your notes, or choose a wider topic.', { a: p.fit.spoken, b: p.fit.direct })
+    : T('Your notes fit the {b} minutes of explanation (about {a} minutes of talking).', { a: p.fit.spoken, b: p.fit.direct });
+  tstage().innerHTML = `
+    <div class="card-head"><h2>${esc(p.title)}</h2></div>
+    <div class="qhead"><span class="chip">${esc(T('{n} min', { n: p.minutes }))}</span><span class="chip">${esc(audName(p.audience))}</span>${p.subject ? `<span class="chip hot">${esc(p.subject)}</span>` : ''}</div>
+    <div class="row"><button class="cta small" id="tc-copy" type="button">${esc(T('Copy as Markdown'))}</button><button class="ghost" id="tc-save" type="button">${esc(T('Save as file…'))}</button><span class="muted small" id="tc-msg"></span></div>
+    <p class="hint-box">${esc(fit)} ${esc(T('This plan is built from your notes with fixed rules: adapt it to your class.'))}</p>
+    <div class="box good"><h4>${esc(T('Objectives'))}</h4><p class="muted small">${esc(T('By the end of the lesson, students will be able to:'))}</p>${bullets(p.objectives)}</div>
+    ${p.steps.map((s, i) => `<div class="item-card"><h3>${i + 1}. ${esc(s.phase)} · ${esc(T('{n} min', { n: s.minutes }))}</h3>${bullets(s.points)}</div>`).join('')}
+    ${p.vocabulary.length ? `<div class="box"><h4>${esc(T('Vocabulary'))}</h4><ul>${p.vocabulary.map((v) => `<li><b>${esc(v.term)}</b>: ${esc(v.def)}</li>`).join('')}</ul></div>` : ''}
+    ${p.checks.length ? `<div class="box"><h4>${esc(T('Questions to ask during the lesson'))}</h4>${p.checks.map((c) => `<details class="tip"><summary>${esc(c.q)}</summary><p>${esc(c.a)}</p></details>`).join('')}</div>` : ''}
+    ${p.exit.length ? `<div class="box"><h4>${esc(T('Exit ticket'))}</h4>${p.exit.map((q, i) => `<p><b>${i + 1}. ${esc(q.q)}</b></p>${bullets(q.options.map((o, j) => `${'abcd'[j] ?? j + 1}) ${o}${j === q.answer ? ' ✓' : ''}`))}`).join('')}</div>` : ''}
+    ${p.studentQs.length ? `<div class="box"><h4>${esc(T('Questions students may ask'))}</h4>${bullets(p.studentQs)}</div>` : ''}
+    ${p.homework.length ? `<div class="box"><h4>${esc(T('Follow-up tasks'))}</h4>${bullets(p.homework)}</div>` : ''}
+    <div class="box"><h4>${esc(T('Sources'))}</h4>${bullets(p.sources)}</div>
+    <details class="tip"><summary>${esc(T('Rehearse the class: check your explanation against your notes'))}</summary>
+      <textarea class="answer" id="tc-reh" rows="6" placeholder="${esc(T('Explain the topic as you would to the class. Type it or paste what you wrote…'))}"></textarea>
+      <div class="row"><button class="ghost hot" id="tc-check" type="button">${esc(T('Check'))}</button></div><div id="tc-cov"></div></details>`;
+  const msg = (t: string) => { const el = document.getElementById('tc-msg'); if (el) el.textContent = t; };
+  $('tc-copy').onclick = async () => { try { await api.invoke('clipboard:copy', md); msg(T('Copied.')); } catch (e) { msg(errMsg(e)); } };
+  $('tc-save').onclick = async (ev) => {
+    try {
+      const f = await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:teach:save', tcArgs()) as Promise<string | null>);
+      if (f) msg(T('Saved to {path}', { path: f }));
+    } catch (e) { msg(errMsg(e)); }
+  };
+  $('tc-check').onclick = async () => {
+    const c: Coverage = await api.invoke('prep:st:check', { answer: $<HTMLTextAreaElement>('tc-reh').value, ideas: p.ideas });
+    $('tc-cov').innerHTML = covHtml(c);
+  };
+}
+
+$('tc-go').onclick = (ev) => void busy(ev.currentTarget as HTMLButtonElement, tcGenerate);
+$('tc-subject').addEventListener('change', (e) => { tcSubject = (e.target as HTMLSelectElement).value; tcShown = false; void tcLoad(); });
+$('tc-topic').addEventListener('change', () => { if (tcShown) void tcGenerate(); });
+
+// ═══════════════════════════ REUNIONES DE TRABAJO ═══════════════════════════
+const spark = (vals: number[], max: number, label: string) => `<div class="spark" title="${esc(label)}">${vals.map((v) => `<i style="height:${Math.max(6, Math.round((Math.min(v, max) / max) * 100))}%" title="${v}"></i>`).join('')}</div>`;
+const tipBoxes = (t: CoachTips) => `${t.work.length ? `<div class="box"><h4>${esc(T('To work on'))}</h4>${bullets(t.work)}</div>` : ''}${t.good.length ? `<div class="box good"><h4>${esc(T('Already working well'))}</h4>${bullets(t.good)}</div>` : ''}`;
+
+async function cohRender() {
+  const o: CoachOverview = await api.invoke('prep:coach:overview');
+  const box = $('coh-stage');
+  if (!o.meetings.length) {
+    box.innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>
+      <p>${esc(T('Not enough of your own speech yet. Record a few meetings in the Live tab with your microphone on (at least {n} words from you in each) and your habits will show up here.', { n: 30 }))}</p>
+      ${o.skipped ? `<p class="muted small">${esc(T('{n} saved meetings had too little of your speech to measure.', { n: o.skipped }))}</p>` : ''}</div>`;
+    return;
+  }
+  const rows = o.meetings, S = rows.map((r) => r.stats);
+  const n = S.length, avg = (f: (s: CoachStats) => number) => S.reduce((a, s) => a + f(s), 0) / n;
+  const withOthers = S.filter((s) => s.others);
+  const share = withOthers.length ? Math.round(withOthers.reduce((a, s) => a + s.talkShare, 0) / withOthers.length) : 0;
+  const chrono = rows.slice().reverse();
+  box.innerHTML = `<div class="card-head"><h2>${esc(T('Your habits in your last meetings'))}</h2></div>
+    <div class="tiles">
+      <div class="tile"><b>${n}</b><span>${esc(T('meetings measured'))}</span></div>
+      <div class="tile"><b>${withOthers.length ? share + '%' : '—'}</b><span>${esc(T('of the talking time was yours'))}</span></div>
+      <div class="tile"><b>${(Math.round(avg((s) => s.fillers) * 10) / 10)}</b><span>${esc(T('fillers per 100 words'))}</span></div>
+      <div class="tile"><b>${S.reduce((a, s) => a + s.questions, 0)}</b><span>${esc(T('questions you asked'))}</span></div>
+    </div>
+    ${tipBoxes(o.habits)}
+    <div class="box"><h4>${esc(T('Fillers per 100 words, oldest to newest'))}</h4>${spark(chrono.map((r) => r.stats.fillers), 10, T('Fillers per 100 words, oldest to newest'))}</div>
+    <h3 class="sec">${esc(T('Meeting by meeting'))}</h3>
+    ${rows.map((r) => `<details class="tip"><summary>${esc(new Date(r.startedAt).toLocaleDateString(getLang()))} · ${esc(r.title)}</summary>
+      <div class="tags"><span class="tag">${esc(T('{n} min', { n: r.stats.minutes }))}</span>
+        ${r.stats.others ? `<span class="tag">${esc(T('{n}% talking', { n: r.stats.talkShare }))}</span>` : ''}
+        ${r.stats.wpm ? `<span class="tag">${esc(T('{n} words/min', { n: r.stats.wpm }))}</span>` : ''}
+        <span class="tag">${esc(T('{n} fillers/100', { n: r.stats.fillers }))}</span>
+        <span class="tag">${esc(T('{n} questions', { n: r.stats.questions }))}</span>
+        <span class="tag">${esc(T('longest turn {n}', { n: mmss(r.stats.longest) }))}</span>
+        ${r.stats.commitments ? `<span class="tag">${esc(T('{a} of {b} promises with a date', { a: r.stats.dated, b: r.stats.commitments }))}</span>` : ''}
+        ${r.stats.others ? `<span class="tag ${r.stats.closing ? 'ok' : ''}">${esc(r.stats.closing ? T('closed with a recap') : T('no closing recap'))}</span>` : ''}</div>
+      ${tipBoxes(r.tips)}</details>`).join('')}
+    <p class="muted small">${esc(T('Only what you said is measured, from your saved transcripts and on your PC. A speech-to-text transcript can miss fillers and questions, so treat the numbers as a guide, not a grade.'))}</p>`;
+}
+
+// ---------- Preparar una reunión ----------
+async function copAgenda() {
+  const g = (id: string) => ($(id) as HTMLInputElement).value;
+  const args = { goal: g('cop-goal'), topics: g('cop-topics').split('\n'), minutes: Number(g('cop-min')), kind: g('cop-kind'), lang: g('cop-lang') };
+  const out = $('cop-stage');
+  try {
+    const r: { plan: AgendaPlan; markdown: string } = await api.invoke('prep:coach:agenda', args);
+    copShown = true;
+    const p = r.plan;
+    let at = 0;
+    out.innerHTML = `<div class="card-head"><h2>${esc(p.title)}</h2></div>
+      <div class="row"><button class="cta small" id="cop-copy" type="button">${esc(T('Copy as Markdown'))}</button><button class="ghost" id="cop-save" type="button">${esc(T('Save as file…'))}</button><span class="muted small" id="cop-msg"></span></div>
+      <div class="box good"><h4>${esc(T('Agenda'))}</h4>${p.items.map((it) => { const s = at; at += it.minutes; return `<div class="doc-row"><span class="chip">${s}–${at} min</span><div class="grow"><div class="t">${esc(it.title)}</div>${it.note ? `<small>${esc(it.note)}</small>` : ''}</div></div>`; }).join('')}</div>
+      <div class="box"><h4>${esc(T('How to open'))}</h4>${p.opening.map((x) => `<p>«${esc(x)}»</p>`).join('')}</div>
+      <div class="box"><h4>${esc(T('Useful questions'))}</h4>${bullets(p.questions)}</div>
+      <div class="box"><h4>${esc(T('Roles'))}</h4>${bullets(p.roles)}</div>
+      <div class="box"><h4>${esc(T('Before you close'))}</h4>${bullets(p.closing)}</div>`;
+    const msg = (t: string) => { const el = document.getElementById('cop-msg'); if (el) el.textContent = t; };
+    $('cop-copy').onclick = async () => { try { await api.invoke('clipboard:copy', r.markdown); msg(T('Copied.')); } catch (e) { msg(errMsg(e)); } };
+    $('cop-save').onclick = async (ev) => {
+      try {
+        const f = await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:coach:save', args) as Promise<string | null>);
+        if (f) msg(T('Saved to {path}', { path: f }));
+      } catch (e) { msg(errMsg(e)); }
+    };
+  } catch (e) { out.innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; }
+}
+$('cop-go').onclick = (ev) => void busy(ev.currentTarget as HTMLButtonElement, copAgenda);
+let copShown = false;
+function copIdle() {
+  copShown = false;
+  $('cop-stage').innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/></svg><p>${esc(T('Write the goal and the topics, then press «Build the agenda». You get a timed agenda, what to say to open, useful questions, roles and a checklist to close.'))}</p></div>`;
+}
+copIdle();
+
+// ---------- Ensayar situaciones: reutiliza la práctica de entrevistas con el tipo «Work meetings» ----------
+$('cop-practice').onclick = () => {
+  document.querySelector<HTMLButtonElement>('nav button[data-tab="interview"]')!.click();
+  showIv('practice');
+  ($('iv-level') as HTMLSelectElement).value = 'all';
+  ($('iv-cat') as HTMLSelectElement).value = 'meeting';
+  ($('iv-count') as HTMLSelectElement).value = '10';
+  void ivStart().catch((e) => { stage().innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; });
+};
+
+const showCo = segments('co-seg', 'co', (p) => { if (p === 'habits') void cohRender().catch((e) => { $('coh-stage').innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; }); });
+document.querySelector('nav button[data-tab="teach"]')!.addEventListener('click', () => { void tcLoad(); });
+document.querySelector('nav button[data-tab="coach"]')!.addEventListener('click', () => { showCo(activePane('co-seg')); });
+let langSeenByNewTabs = getLang();
+// Al cambiar el idioma: el plan de clase se rehace solo si no estás ensayando; los hábitos se repintan
+api.on('settings', () => setTimeout(() => {
+  if (getLang() === langSeenByNewTabs) return;
+  langSeenByNewTabs = getLang();
+  void tcLoad();
+  if (tcShown && !($('tc-reh') as HTMLTextAreaElement | null)?.value) void tcGenerate();
+  if (tabActive('tab-coach') && activePane('co-seg') === 'habits') showCo('habits');
+  if (!copShown) copIdle();
 }, 0));

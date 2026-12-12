@@ -105,7 +105,7 @@ export function parseQA(text: string): QA[] {
 const SKILLS = [
   'JavaScript|js', 'TypeScript', 'Python', 'Java', 'C#', 'C++', 'Go|golang', 'Rust', 'PHP', 'Ruby', 'Swift', 'Kotlin', 'SQL', 'MySQL', 'PostgreSQL|postgres', 'MongoDB', 'Redis',
   'React', 'Angular', 'Vue', 'Node.js|nodejs|node js', 'Django', 'Flask', 'Spring', '.NET|dotnet', 'HTML', 'CSS', 'Tailwind', 'AWS|amazon web services', 'Azure', 'GCP|google cloud',
-  'Docker', 'Kubernetes|k8s', 'Terraform', 'Linux', 'Git', 'GitHub', 'GitLab', 'CI/CD|cicd', 'Jenkins', 'REST|restful', 'GraphQL', 'API|apis', 'Microservices/Microservicios',
+  'Docker', 'Kubernetes|k8s', 'Terraform', 'Linux', 'Git', 'GitHub', 'GitLab', 'CI/CD|cicd|ci cd', 'Jenkins', 'REST|restful', 'GraphQL', 'API|apis', 'Microservices/Microservicios',
   'Agile/Ágil|agil', 'Scrum', 'Kanban', 'Jira', 'Figma', 'Photoshop', 'Excel', 'Power BI|powerbi', 'Tableau', 'SAP', 'Salesforce', 'Machine learning/Aprendizaje automático|aprendizaje automatico',
   'Data analysis/Análisis de datos|analisis de datos', 'Statistics/Estadística|estadistica', 'SEO', 'Google Analytics', 'WordPress', 'Shopify', 'AutoCAD', 'MATLAB', 'TensorFlow', 'PyTorch',
   'Pandas', 'Spark', 'Kafka', 'Selenium', 'Cypress', 'Jest', 'DevOps', 'Cybersecurity/Ciberseguridad', 'CRM', 'ERP', 'QuickBooks', 'UX', 'Accounting/Contabilidad',
@@ -114,13 +114,20 @@ const SKILLS = [
   'Negotiation/Negociación|negociacion', 'Leadership/Liderazgo|liderazgo', 'Communication/Comunicación|comunicacion', 'Teamwork/Trabajo en equipo|trabajo en equipo|collaboration|colaboracion',
   'Problem solving/Resolución de problemas|resolucion de problemas', 'Time management/Gestión del tiempo|gestion del tiempo', 'Presentations/Presentaciones|presentaciones',
   'Critical thinking/Pensamiento crítico|pensamiento critico', 'Adaptability/Adaptabilidad', 'Creativity/Creatividad', 'Mentoring/Mentoría|mentoria', 'English/Inglés|ingles', 'Stakeholder management/Gestión de interesados|stakeholders',
+  // Automatización e integraciones
+  'Automation/Automatización|automatizacion|automatizar|automate|automatizado|automatizados|workflow automation', 'n8n', 'Zapier', 'Make.com|integromat|make com', 'Power Automate', 'Retool', 'UiPath', 'RPA',
+  'Slack', 'Google Workspace|g suite|google sheets|google drive', 'Airtable', 'Notion', 'HubSpot', 'WooCommerce', 'Webhooks|webhook', 'OAuth', 'JSON', 'ETL', 'Data pipelines/Pipelines de datos|pipelines|data pipeline',
+  'Scripting|scripts|script', 'Bash', 'PowerShell', 'Playwright', 'Streamlit', 'Dashboards/Paneles de control|dashboard|paneles de control|panel de control', 'Backend|back end|back-end|desarrollo backend',
+  'LLM/LLMs|llms|large language model', 'OpenAI|gpt|chatgpt', 'AI/IA|inteligencia artificial|artificial intelligence', 'Monitoring/Monitoreo|monitoreo|observability|observabilidad',
 ];
 
 interface SkillDef { en: string; es: string; res: RegExp[] }
+const NO_SPLIT = new Set(['CI/CD']);                               // la barra es parte del nombre, no separa inglés/español
 const SKILL_DEFS: SkillDef[] = SKILLS.map((s) => {
   const [head, ...rest] = s.split('|');
-  const [en, es] = head.split('/');
-  const forms = [...new Set([...head.split('/'), ...rest].map(norm))];
+  const names = NO_SPLIT.has(head) ? [head] : head.split('/');
+  const [en, es] = names;
+  const forms = [...new Set([...names, ...rest].map(norm))];
   return { en, es: es ?? en, res: forms.map((f) => new RegExp(`(?<![a-z0-9])${escapeRe(f)}(?![a-z0-9]|\\+\\+)`, 'g')) };
 });
 
@@ -191,7 +198,9 @@ const strip = (l: string) => l.replace(BULLET, '').replace(/\*\*|__/g, '').trim(
 const clipLine = (l: string, n = 170) => (l.length > n ? l.slice(0, n).replace(/\s+\S*$/, '') + '…' : l);
 const GENERIC_KEYS = ['result|resultado|impact|impacto|logro', 'example|ejemplo|project|proyecto'];
 /** ¿La línea del CV lleva una cifra de logro? (porcentajes, importes, cantidades; los años no cuentan) */
-const hasMetric = (l: string) => /\d+(?:[.,]\d+)?\s*(?:%|k\b|m\b|x\b)|[$€£]\s*\d|\d{2,}|\d+\s*(?:million|millones|users|usuarios|clients|clientes|customers|hours|horas|days|dias|días|weeks|semanas|people|personas)/i
+/** Líneas de contacto (correo, teléfono, enlaces): no son un logro del que preguntar. */
+const CONTACT = /@|https?:|www\.|linkedin|github\.com|\+\d|\d[\d\s-]{8,}/i;
+const hasMetric =(l: string) => /\d+(?:[.,]\d+)?\s*(?:%|k\b|m\b|x\b)|[$€£]\s*\d|\d{2,}|\d+\s*(?:million|millones|users|usuarios|clients|clientes|customers|hours|horas|days|dias|días|weeks|semanas|people|personas)/i
   .test(l.replace(/\b(?:19|20)\d\d\b/g, ''));
 
 /** Preguntas que haría alguien que ha leído tu CV y la oferta: experiencia en lo que piden, huecos y cifras de tu CV. */
@@ -226,7 +235,7 @@ export function questionsFromDocs(o: { job?: string; cv?: string; lang: Lang; jo
     }
   }
   if (cv) {
-    const metrics = cv.split('\n').map(strip).filter((l) => l.length >= 25 && l.length <= 240 && hasMetric(l));
+    const metrics = cv.split('\n').map(strip).filter((l) => l.length >= 25 && l.length <= 240 && hasMetric(l) && !CONTACT.test(l));
     for (const l of metrics.slice(0, 4)) {
       add('metric', 3, tpl.metric(clipLine(l)), true, [...contentWords(l, 3), ...GENERIC_KEYS],
         T('Any number on your CV can be questioned. Know where it came from, what YOU did and what it was measured against.'),

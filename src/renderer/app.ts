@@ -1,4 +1,4 @@
-import type { CaptionEvent, EngineStatus, Meeting, Segment, Settings, SetupProgress, SuggestionsEvent, TranslationEvent, UpcomingEvent, Usage } from '../shared';
+import { PROVIDERS, providerInfo, type CaptionEvent, type EngineStatus, type KeyState, type Meeting, type Segment, type Settings, type SetupProgress, type SuggestionsEvent, type TranslationEvent, type UpcomingEvent, type Usage } from '../shared';
 import { Capture } from './capture';
 import { getLang, T } from '../i18n';
 import { cacheLang, cachedLang, localizeStatic } from './i18n-dom';
@@ -105,51 +105,87 @@ function renderEngine(s: EngineStatus) {
   $('engine').innerHTML =
     row(whisperOk, `Whisper${s.whisperBackend ? `<small>${s.whisperBackend}</small>` : ''}`) +
     row(s.ai.ok, esc(s.ai.label)) +
-    (s.fallback ? row(s.fallback.ok, esc(s.fallback.label)) : '') +
     (!whisperOk ? `<div class="hint">${esc(T('The speech engine is missing: it downloads on first run (progress on «Live»).'))}</div>`
-      : !s.ai.ok ? `<div class="hint">${esc(s.ai.detail || T('AI unavailable'))}${s.fallback?.ok ? ' · ' + T('the local AI will be used') : ''}</div>` : '');
-  // estado de la clave en Ajustes (la clave nunca vuelve a la interfaz: solo se sabe si hay una guardada)
-  const where = s.keySource === 'env' ? T('in the .env file') : T('in Settings (encrypted)');
-  $('key-state').textContent = s.hasGeminiKey
-    ? (s.ai.ok ? T('✓ Key {where}, verified.', { where }) : T('Key {where}, but: {detail}.', { where, detail: s.ai.detail || T('could not be verified') }))
-    : T('No key found (neither in Settings nor in the .env file).');
-  $('key-state').className = 'key-state ' + (s.hasGeminiKey && s.ai.ok ? 'good' : 'muted');
+      : !s.ai.ok ? `<div class="hint">${esc(s.ai.detail || T('AI unavailable'))}</div>` : '');
 }
 async function refreshEngine() { renderEngine(await api.invoke('engine:status')); }
 void refreshEngine();
 
-// ---------- Clave de Gemini ----------
-$('key-get').onclick = (e) => { e.preventDefault(); void api.invoke('ai:openKeyPage'); };
-$('key-save').onclick = async () => {
-  const input = $<HTMLInputElement>('gemini-key');
-  const key = input.value.trim();
-  if (!key) { input.focus(); return; }
-  $('key-state').textContent = T('Checking the key…');
-  input.value = ''; // no se deja la clave a la vista
-  renderEngine(await api.invoke('ai:setKey', key));
-};
-$('key-clear').onclick = async () => { renderEngine(await api.invoke('ai:setKey', '')); };
+// ---------- Proveedor de IA, modelo y clave ----------
+// La clave nunca vuelve a la interfaz: aquí solo se sabe si hay una guardada y de dónde sale. Cada proveedor tiene la suya.
+const provSel = $<HTMLSelectElement>('ai-provider');
+const modelIn = $<HTMLInputElement>('ai-model');
+const keyIn = $<HTMLInputElement>('ai-key');
+provSel.innerHTML = PROVIDERS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+let savedModels: Record<string, string> = {};   // el modelo elegido en cada proveedor
+let shownProvider: string = PROVIDERS[0].id;    // el que muestra el formulario ahora (puede no estar guardado aún)
 
-// Muestra u oculta las opciones de Gemini según el proveedor elegido
-/** Textos que dependen de dónde se procesa la IA (se dice con claridad qué sale del equipo y qué no). */
-const providerTexts = (gem: boolean) => {
-  provider = gem ? 'gemini' : 'ollama';
-  renderUsage(null);
-  $('ai-chip').textContent = gem ? 'Gemini' : T('Local AI');
-  $('settings-sub').textContent = gem
-    ? T('Audio is transcribed on your machine. For suggestions and summaries, the text is sent to Google Gemini.')
-    : T('Everything is processed on your machine: neither audio nor text goes to the internet.');
+const fillModels = (extra: string[] = []) => {
+  const p = providerInfo(provSel.value);
+  $('ai-models').innerHTML = [...new Set([...p.models, ...extra])].map((m) => `<option value="${esc(m)}"></option>`).join('');
 };
-const syncProvider = () => {
-  const gem = (document.querySelector('[name="llmProvider"]') as HTMLSelectElement).value === 'gemini';
-  document.querySelectorAll<HTMLElement>('[data-ai="gemini"]').forEach((el) => (el.hidden = !gem));
+function renderKey(st: KeyState) {
+  const el = $('key-state');
+  const where = st.source === 'env' ? T('in the .env file') : T('in Settings (encrypted)');
+  el.textContent = !st.has ? T('No key found (neither in Settings nor in the .env file).')
+    : st.ok === undefined ? T('Key {where}.', { where })
+    : st.ok ? T('✓ Key {where}, verified.', { where })
+    : T('Key {where}, but: {detail}.', { where, detail: st.detail || T('could not be verified') });
+  el.className = 'key-state ' + (st.has && st.ok !== false ? 'good' : 'muted');
+  keyIn.placeholder = st.has ? T('A key is saved. Paste a new one to replace it.') : T('Paste your key here');
+}
+/** Muestra la lista real de modelos de tu cuenta y, si el elegido no está, lo dice (y cambia el de por defecto). */
+function renderModels(st: KeyState) {
+  const el = $('model-state');
+  el.hidden = true;
+  if (st.models?.length) fillModels(st.models);
+  if (!st.suggested) return;
+  const p = providerInfo(provSel.value), cur = modelIn.value.trim();
+  el.hidden = false;
+  el.className = 'key-state muted';
+  if (!cur || cur === p.model) {
+    modelIn.value = st.suggested;
+    el.textContent = T('The default model «{model}» is not on your account, so «{suggested}» was chosen. Press «Save changes» to keep it.', { model: p.model, suggested: st.suggested });
+  } else el.textContent = T('The model «{model}» is not on your account. Suggested: «{suggested}».', { model: cur, suggested: st.suggested });
+}
+async function showProvider(keepModel = false) {
+  const p = providerInfo(provSel.value);
+  shownProvider = p.id;
+  if (!keepModel) modelIn.value = savedModels[p.id] || p.model;
+  fillModels();
+  $('model-state').hidden = true;
+  const note = $('ai-note');
+  note.hidden = !p.free;
+  note.textContent = T('{name} has a free plan with rate limits: handy to try it out. Create the key on its website.', { name: p.name });
+  renderKey(await api.invoke('ai:keyState', p.id));
+}
+provSel.addEventListener('change', () => {
+  savedModels[shownProvider] = modelIn.value.trim() || providerInfo(shownProvider).model;
+  void showProvider();
+});
+$('key-get').onclick = (e) => { e.preventDefault(); void api.invoke('ai:openKeyPage', provSel.value); };
+const afterKey = (st: KeyState) => { renderKey(st); renderModels(st); void refreshEngine(); };
+$('key-save').onclick = async () => {
+  const key = keyIn.value.trim();
+  if (!key) { keyIn.focus(); return; }
+  $('key-state').textContent = T('Checking the key…');
+  keyIn.value = ''; // no se deja la clave a la vista
+  afterKey(await api.invoke('ai:setKey', provSel.value, key, modelIn.value.trim()));
+};
+$('key-clear').onclick = async () => afterKey(await api.invoke('ai:setKey', provSel.value, ''));
+
+/** Textos que dependen de a dónde va el texto de la reunión (se dice con claridad qué sale del equipo y qué no). */
+const providerTexts = (id: string) => {
+  renderUsage(null);
+  const name = providerInfo(id).name;
+  $('ai-chip').textContent = name;
+  $('settings-sub').textContent = T('Audio is transcribed on your machine. For suggestions and summaries, the text is sent to {name}.', { name });
 };
 // el chip y el texto reflejan lo GUARDADO (no lo que se está editando en el formulario)
-void api.invoke('settings:get').then((s: Settings) => providerTexts(s.llmProvider === 'gemini'));
-api.on('settings', (s: Settings) => providerTexts(s.llmProvider === 'gemini'));
-(document.querySelector('[name="llmProvider"]') as HTMLSelectElement).addEventListener('change', syncProvider);
+void api.invoke('settings:get').then((s: Settings) => providerTexts(s.llmProvider));
+api.on('settings', (s: Settings) => providerTexts(s.llmProvider));
 
-// Avisos informativos (p. ej. "se agotó la cuota de Gemini, se usa la IA local"): se ocultan solos
+// Avisos informativos: se ocultan solos
 let noticeTimer: number | undefined;
 api.on('notice', (m: string) => {
   const e = $('error');
@@ -399,21 +435,20 @@ function renderUpdate(u: UpdateInfo | null) {
 api.on('update', renderUpdate);
 void api.invoke('update:get').then(renderUpdate);
 
-// ---------- Cuota de Gemini ----------
-let provider = 'gemini';
+// ---------- Cuota de la IA ----------
 let lastUsage: Usage | null = null;
 function renderUsage(u: Usage | null) {
   if (u) lastUsage = u;
   const box = $('usage');
-  box.hidden = !lastUsage || provider !== 'gemini';
+  box.hidden = !lastUsage;
   if (!lastUsage) return;
   const { requests, limit, tokens, hidden } = lastUsage;
   const pct = Math.min(100, (requests / Math.max(1, limit)) * 100);
   box.classList.toggle('warn', pct >= 80);
-  box.querySelector('.usage-txt')!.innerHTML = T('Gemini today: <b>{n}</b> / {limit}', { n: requests, limit }) +
+  box.querySelector('.usage-txt')!.innerHTML = T('AI requests today: <b>{n}</b> / {limit}', { n: requests, limit }) +
     `<small>${tokens >= 1000 ? (tokens / 1000).toFixed(1) + 'k' : tokens} tokens${hidden ? ' · ' + T('{n} hidden items', { n: hidden }) : ''}</small>`;
   (box.querySelector('.usage-bar i') as HTMLElement).style.width = pct + '%';
-  box.title = T('Gemini requests since midnight (Pacific time), when the free quota resets. Adjust the limit in Settings.');
+  box.title = T('Requests to the AI provider since midnight (Pacific time), when free quotas usually reset. Adjust the limit in Settings.');
 }
 api.on('usage', renderUsage);
 void api.invoke('usage:get').then(renderUsage);
@@ -628,49 +663,13 @@ async function loadSettings() {
     if (!el) continue;
     if (el.type === 'checkbox') el.checked = v as boolean; else el.value = String(v);
   }
-  syncProvider();
+  savedModels = { ...(s.llmModels ?? {}) };
+  provSel.value = s.llmProvider;
+  await showProvider(true);
   renderCalState(await api.invoke('calendar:status'));
   renderNotionState(await api.invoke('notion:status'));
-  if (!ollamaBusy) renderOllamaState(await api.invoke('ollama:status'));
 }
 
-// ---------- IA local (Ollama): paso a paso ----------
-interface OllamaState { installed: boolean; running: boolean; hasModel: boolean; model: string }
-let ollamaBusy = false;
-function renderOllamaState(st: OllamaState) {
-  const el = $('ollama-state');
-  const model = st.model;
-  el.textContent = st.hasModel ? T('✓ Ollama is running and the model {model} is ready.', { model })
-    : st.running ? T('Ollama is running, but the model {model} is not downloaded yet (step 3).', { model })
-    : st.installed ? T('Ollama is installed but not running. Press «Check again» to start it.')
-    : T('Ollama is not installed (step 1).');
-  el.className = 'key-state ' + (st.hasModel ? 'good' : 'muted');
-  $<HTMLButtonElement>('ollama-pull').disabled = !st.installed;
-}
-$('ollama-get').onclick = (e) => { e.preventDefault(); void api.invoke('ai:openOllamaPage'); };
-$('ollama-check').onclick = async () => {
-  $('ollama-state').textContent = T('Checking Ollama…');
-  renderOllamaState(await api.invoke('ollama:status', true));
-  void refreshEngine();
-};
-$('ollama-pull').onclick = async () => {
-  const btn = $<HTMLButtonElement>('ollama-pull');
-  btn.disabled = true; ollamaBusy = true;
-  $('ollama-state').textContent = T('Preparing the download…');
-  try {
-    const r: OllamaState & { error: string } = await api.invoke('ollama:pull');
-    renderOllamaState(r);
-    if (r.error) { $('ollama-state').textContent = r.error; $('ollama-state').className = 'key-state muted'; }
-  } finally { ollamaBusy = false; btn.disabled = false; $('ollama-bar').hidden = true; void refreshEngine(); }
-};
-api.on('ollama-pull', (p: { got?: number; total?: number; done?: boolean }) => {
-  const el = $('ollama-state'), bar = $('ollama-bar');
-  if (p.done) { el.textContent = T('✓ Model {model} downloaded.', { model: (form.elements.namedItem('llmModel') as HTMLInputElement).value }); el.className = 'key-state good'; bar.hidden = true; return; }
-  bar.hidden = false;
-  const mb = (n = 0) => Math.round(n / 1e6);
-  if (p.total) el.textContent = T('Downloading the model… {got} / {total} MB', { got: mb(p.got), total: mb(p.total) });
-  (bar.querySelector('i') as HTMLElement).style.width = p.total ? `${Math.round(((p.got ?? 0) / p.total) * 100)}%` : '4%';
-});
 function renderCalState(st: { has: boolean; error: string }) {
   $('cal-state').textContent = st.error ? st.error : st.has ? T('✓ Calendar connected (link stored encrypted).') : T('No calendar connected.');
   $('cal-state').className = 'key-state ' + (st.has && !st.error ? 'good' : 'muted');
@@ -705,6 +704,9 @@ form.addEventListener('submit', async (e) => {
     if (!el) continue;
     next[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' || el.type === 'range' ? Number(el.value) : el.value;
   }
+  next.llmModel = String(next.llmModel ?? '').trim() || providerInfo(next.llmProvider).model;
+  next.llmModels = { ...(cur.llmModels ?? {}), ...savedModels, [next.llmProvider]: next.llmModel };
+  savedModels = next.llmModels;
   await api.invoke('settings:set', next);
   $('saved').textContent = T('Saved ✓');
   setTimeout(() => ($('saved').textContent = ''), 2000);
@@ -730,7 +732,7 @@ function applyLang(lang: string | undefined) {
   renderUpdate(lastUpdate);
   renderUsage(null);
   renderCalendar();
-  void api.invoke('settings:get').then((s: Settings) => providerTexts(s.llmProvider === 'gemini'));
+  void api.invoke('settings:get').then((s: Settings) => providerTexts(s.llmProvider));
   void refreshEngine();
   if ($('tab-meetings').classList.contains('active')) void loadMeetings();
   else if (!selectedId) $('meeting-detail').innerHTML = `<div class="empty"><p>${esc(T('Select a meeting'))}</p></div>`;

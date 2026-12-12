@@ -3,13 +3,12 @@ import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
-import { spawn, execFile } from 'node:child_process';
-import type { CaptionEvent, EngineStatus, Meeting, Settings, SetupProgress, Source, UpcomingEvent, Usage } from '../shared';
+import { isProvider, providerInfo, type CaptionEvent, type EngineStatus, type KeyState, type Meeting, type Settings, type SetupProgress, type Source, type UpcomingEvent, type Usage } from '../shared';
 import { Whisper, whisperExe, whisperModelPath } from './whisper';
 import { ask, briefTerms, currentTurn, suggest, summarize, translate, updateBrief } from './llm';
-import { checkGemini, ollamaModels, onAiNotice, resetUsage, setRedactor, unloadOllama, usedOllama, warmGemini, warmupOllama } from './ai';
+import { checkProvider, probeProvider, setRedactor, suggestModel, warmProvider } from './ai';
 import { historyText, relatedMeetings } from './memory';
-import { allMeetings, deleteMeeting, geminiKeySource, getGeminiKey, getMeeting, getSecret, listMeetings, loadSettings, resPath, saveMeeting, saveSettings, setGeminiKey, setSecret } from './store';
+import { allMeetings, apiKeySource, deleteMeeting, getApiKey, getMeeting, getSecret, listMeetings, loadSettings, resPath, saveMeeting, saveSettings, setApiKey, setSecret } from './store';
 import { applyGlossary as fixTerms, detectLang, near, suggestionRead, words } from './text';
 import { SpeakerTracker, voiceprint } from './speakers';
 import { Redactor } from './privacy';
@@ -35,7 +34,7 @@ let sugTimer: NodeJS.Timeout | null = null;
 let lastGood: string[] = [];          // última tanda de sugerencias completa (se conserva en pantalla)
 let lastSugKey = '';                 // texto del turno para el que se generó (evita regenerar lo mismo)
 let generating = false;
-let keepAlive: NodeJS.Timeout | null = null; // mantiene abierta la conexión con Gemini durante la reunión
+let keepAlive: NodeJS.Timeout | null = null; // mantiene abierta la conexión con el proveedor de IA durante la reunión
 let shown: string[] = [];             // sugerencias que se ven ahora en pantalla
 let readBuf = '';                    // lo que has dicho (finales) desde que apareció la tanda actual
 const lastText: Record<Source, string> = { other: '', me: '' }; // contexto para Whisper (mejora nombres y continuidad)
@@ -181,34 +180,37 @@ function showOverlay() {
 }
 
 // ---------- Motores ----------
-const GEMINI_NAMES: Record<string, string> = {
-  'gemini-3.1-flash-lite': 'Gemini 3.1 Flash-Lite', 'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite', 'gemini-3.6-flash': 'Gemini 3.6 Flash',
-};
-// La comprobación de la clave consulta a Google: se cachea 2 min (o hasta que cambien clave/modelo)
-let geminiCheck: { at: number; key: string; model: string; r: { ok: boolean; detail: string } } | null = null;
+// La comprobación de la clave consulta al proveedor: se cachea 2 min (o hasta que cambien proveedor, clave o modelo)
+let aiCheck: { at: number; provider: string; key: string; model: string; r: { ok: boolean; detail: string } } | null = null;
 
 async function engineStatus(): Promise<EngineStatus> {
-  const models = await ollamaModels(settings);
-  const localOk = !!models?.some((m) => m === settings.llmModel || m.startsWith(settings.llmModel + ':'));
-  const local = { label: T('Local AI · {model}', { model: settings.llmModel }), ok: localOk };
-  let ai: EngineStatus['ai'] = { ...local, detail: models === null ? T('Ollama is not running') : localOk ? '' : T('Model not downloaded') };
-  let fallback: EngineStatus['fallback'];
-  if (settings.llmProvider === 'gemini') {
-    const key = getGeminiKey();
-    if (!geminiCheck || geminiCheck.key !== key || geminiCheck.model !== settings.geminiModel || Date.now() - geminiCheck.at > 120000) {
-      geminiCheck = { at: Date.now(), key, model: settings.geminiModel, r: await checkGemini(settings) };
-    }
-    ai = { label: GEMINI_NAMES[settings.geminiModel] ?? settings.geminiModel, ok: geminiCheck.r.ok, detail: geminiCheck.r.detail };
-    if (settings.localFallback) fallback = { label: T('Local fallback'), ok: localOk };
+  const p = providerInfo(settings.llmProvider);
+  const key = getApiKey(p.id);
+  const model = settings.llmModel || p.model;
+  if (!aiCheck || aiCheck.provider !== p.id || aiCheck.key !== key || aiCheck.model !== model || Date.now() - aiCheck.at > 120000) {
+    aiCheck = { at: Date.now(), provider: p.id, key, model, r: key ? await checkProvider(settings) : { ok: false, detail: T('API key missing') } };
   }
   return {
     whisperBinary: existsSync(whisperExe()),
     whisperModel: existsSync(whisperModelPath(settings)),
     whisperBackend: whisper.backend,
-    ai, fallback,
-    hasGeminiKey: !!getGeminiKey(),
-    keySource: geminiKeySource(),
+    ai: { label: `${p.name} · ${model}`, ok: aiCheck.r.ok, detail: aiCheck.r.detail },
+    hasKey: !!key,
+    keySource: apiKeySource(p.id),
   };
+}
+
+/** Estado de la clave de un proveedor (sin la clave). Con `verify`, se comprueba con el proveedor y se trae la lista de
+ *  modelos de la cuenta; si el modelo elegido no está en ella, se propone uno. */
+async function keyState(id: unknown, verify = false, model = ''): Promise<KeyState> {
+  const p = providerInfo(isProvider(id) ? id : 'gemini');
+  const key = getApiKey(p.id);
+  const st: KeyState = { has: !!key, source: apiKeySource(p.id) };
+  if (!verify || !key) return st;
+  const r = await probeProvider(p, key);
+  st.ok = r.ok; st.detail = r.detail; st.models = r.models;
+  if (r.ok && r.models.length && !r.models.includes(model || p.model)) st.suggested = suggestModel(p, r.models);
+  return st;
 }
 
 // ---------- Primer arranque: descarga del motor de voz ----------
@@ -239,70 +241,6 @@ function startSetup(): Promise<void> {
     .catch((e) => { const p = { step: 'error', label: T('Could not download the speech engine: {e}', { e: e instanceof Error ? e.message : String(e) }), error: String(e) }; setupState = p; send('setup', p); })
     .finally(() => { setupRun = null; });
   return setupRun;
-}
-
-/** Baja la prioridad de CPU de Ollama para que la reunión no deje lento el resto del PC (la inferencia va por GPU). */
-function lowerOllamaPriority() {
-  execFile('powershell', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command',
-    "Get-Process | Where-Object { $_.Name -like 'ollama*' } | ForEach-Object { try { $_.PriorityClass = 'BelowNormal' } catch {} }"], { windowsHide: true }, () => {});
-}
-
-/** Ruta de ollama.exe: la del instalador (por usuario) o la que esté en el PATH; null si no está instalado. */
-const ollamaExe = () => new Promise<string | null>((res) => {
-  const def = join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Ollama', 'ollama.exe');
-  if (existsSync(def)) return res(def);
-  execFile('where', ['ollama'], { windowsHide: true, timeout: 3000 }, (err, out) => res(err ? null : String(out).split(/\r?\n/)[0].trim() || null));
-});
-
-async function ensureOllama() {
-  if (await ollamaModels(settings)) return;
-  const exe = await ollamaExe();
-  if (!exe) return; // no instalado: no hay nada que arrancar
-  // spawn emite 'error' de forma asíncrona: sin este manejador, Electron mostraría un diálogo de error
-  try { const p = spawn(exe, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); p.unref(); } catch { /* no arrancó */ }
-  for (let i = 0; i < 20; i++) {
-    if (await ollamaModels(settings)) return;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-}
-
-/** Estado de la IA local para el paso a paso de Ajustes. Con `start`, intenta abrir Ollama si está instalado pero cerrado. */
-async function ollamaStatus(start = false) {
-  if (start) await ensureOllama();
-  const models = await ollamaModels(settings);
-  const running = models !== null;
-  const hasModel = !!models?.some((m) => m === settings.llmModel || m.startsWith(settings.llmModel + ':'));
-  const installed = running || !!(await ollamaExe());
-  return { installed, running, hasModel, model: settings.llmModel };
-}
-
-/** Descarga el modelo de la IA local con la API de Ollama, informando del progreso a la interfaz. */
-let ollamaPulling = false;
-async function pullOllamaModel() {
-  if (ollamaPulling) return;
-  const st = await ollamaStatus(true);
-  if (!st.running) throw new Error(st.installed ? T('Ollama is not responding. Open it from the Start menu (step 2).') : T('Ollama is not installed: download it first (step 1).'));
-  ollamaPulling = true;
-  try {
-    send('ollama-pull', { got: 0, total: 0 });
-    const r = await fetch(`${settings.ollamaUrl}/api/pull`, { method: 'POST', body: JSON.stringify({ model: settings.llmModel, stream: true }) });
-    if (!r.ok || !r.body) throw new Error(`Ollama ${r.status}: ${await r.text().catch(() => '')}`);
-    const dec = new TextDecoder();
-    let buf = '', last = 0;
-    // respuesta en NDJSON: una línea por avance ({status, total, completed}) y {status: "success"} al terminar
-    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
-      buf += dec.decode(chunk, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop() ?? '';
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        const j = JSON.parse(line) as { error?: string; total?: number; completed?: number };
-        if (j.error) throw new Error(j.error);
-        if (j.total && j.completed !== undefined && Date.now() - last > 300) { last = Date.now(); send('ollama-pull', { got: j.completed, total: j.total }); }
-      }
-    }
-    send('ollama-pull', { done: true });
-  } finally { ollamaPulling = false; }
 }
 
 /** Menú del clic derecho: cortar, copiar, pegar y seleccionar todo (las ventanas sin marco no traen ninguno). */
@@ -585,7 +523,6 @@ async function summarizeMeeting(id: string): Promise<string | null> {
   summarizing.add(id);
   send('summary-status', { id, busy: true });
   try {
-    if (settings.llmProvider === 'ollama') await ensureOllama();
     const prior = relatedMeetings(m, listMeetings());
     const r = await summarize(settings, m, prior, historyText(prior));
     const fresh = getMeeting(id) ?? m; // por si se renombró o cambió mientras se resumía
@@ -605,7 +542,7 @@ function registerIpc() {
   registerPrepIpc(() => win); // entrevistas y estudio: motores locales, sin IA
   ipcMain.handle('settings:get', () => settings);
   ipcMain.handle('settings:set', (_, s: Settings) => {
-    if (s.uiLang !== getLang()) geminiCheck = null; // el estado de la clave se vuelve a describir en el nuevo idioma
+    if (s.uiLang !== getLang()) aiCheck = null; // el estado de la clave se vuelve a describir en el nuevo idioma
     settings = s; saveSettings(s); setLang(s.uiLang);
     send('settings', s);
     if (s.lowPower) lastBackdrop = null; else void captureBackdrop();
@@ -619,31 +556,17 @@ function registerIpc() {
   ipcMain.handle('engine:status', engineStatus);
 
   ipcMain.handle('session:start', async (_, topic?: string) => {
-    resetUsage();
     if (setupRun || !existsSync(whisperExe()) || !existsSync(whisperModelPath(settings))) {
       void startSetup();
       throw new Error(T("The speech engine is still downloading (first run only). You'll see the progress above; try again when it finishes."));
     }
-    if (settings.llmProvider === 'ollama') {
-      await ensureOllama();
-      await whisper.start(settings);
-      if (settings.suggestionsEnabled) void warmupOllama(settings).then(lowerOllamaPriority);
-    } else {
-      // Con Gemini no se carga ningún modelo de IA en la GPU. Si hay respaldo local, solo se deja listo el servidor
-      // de Ollama (sin cargar el modelo) por si hiciera falta.
-      if (settings.localFallback) {
-        // Sin clave se sabe de antemano que se usará el respaldo: se precarga para que la primera sugerencia no tarde
-        if (!getGeminiKey() && settings.suggestionsEnabled) void ensureOllama().then(() => warmupOllama(settings)).then(lowerOllamaPriority);
-        else void ensureOllama();
-      }
-      // Conexión con Google abierta desde ya (la primera sugerencia no paga la conexión) y mantenida viva cada 50 s
-      if (settings.suggestionsEnabled) {
-        void warmGemini(settings);
-        if (keepAlive) clearInterval(keepAlive);
-        keepAlive = setInterval(() => void warmGemini(settings), 50000);
-      }
-      await whisper.start(settings);
+    // Conexión con el proveedor de IA abierta desde ya (la primera sugerencia no paga la conexión) y mantenida viva cada 50 s
+    if (settings.suggestionsEnabled) {
+      void warmProvider(settings);
+      if (keepAlive) clearInterval(keepAlive);
+      keepAlive = setInterval(() => void warmProvider(settings), 50000);
     }
+    await whisper.start(settings);
     otherSegs.clear(); lastText.other = ''; lastText.me = ''; lastSugKey = ''; lastGood = []; shown = []; readBuf = '';
     meetingTopic = String(topic ?? '').trim().slice(0, 300); brief = ''; terms = []; briefIdx = 0; briefAt = 0; history = ''; historyFrom = '';
     const now = new Date().toLocaleString(locale());
@@ -665,11 +588,10 @@ function registerIpc() {
   ipcMain.handle('session:stop', async () => {
     cancelSuggestions();
     const m = meeting; meeting = null;
-    // Libera VRAM y RAM y detiene la conexión con Gemini (también si el inicio de la reunión falló a medias)
+    // Libera VRAM y RAM y detiene la conexión con el proveedor (también si el inicio de la reunión falló a medias)
     overlay?.close();
     whisper.stop();
     if (keepAlive) { clearInterval(keepAlive); keepAlive = null; }
-    if (settings.llmProvider === 'ollama' || usedOllama) { void unloadOllama(settings); lowerOllamaPriority(); }
     setShortcuts(false);
     if (trTimer) { clearTimeout(trTimer); trTimer = null; } trQueue = [];
     if (!m) return null;
@@ -719,7 +641,6 @@ function registerIpc() {
     // por palabras primero; si nada coincide (otro idioma, sinónimos), la IA lee lo más reciente
     const hits = search(chunks, question, 24);
     const { text, used } = askContext(hits.length ? hits : recentChunks(chunks));
-    if (settings.llmProvider === 'ollama') await ensureOllama();
     const answer = await ask(settings, question, text);
     return { answer, sources: used.map(({ text: _t, ...h }) => h) };
   });
@@ -742,7 +663,7 @@ function registerIpc() {
   ipcMain.handle('calendar:status', () => ({ has: !!getSecret('calendar'), error: calendar?.lastError ?? '' }));
   ipcMain.handle('calendar:upcoming', () => upcomingEvents());
 
-  // Cuota de Gemini, motor de voz y actualizaciones
+  // Cuota de la IA, motor de voz y actualizaciones
   ipcMain.handle('usage:get', usageInfo);
   ipcMain.handle('setup:state', () => setupState);
   ipcMain.handle('setup:run', () => { void startSetup(); });
@@ -751,21 +672,19 @@ function registerIpc() {
   ipcMain.handle('update:open', () => updateInfo && shell.openExternal(updateInfo.url));
   ipcMain.handle('fullscreen:get', () => ({ active: !!fullscreen?.active, game: !!fullscreen?.game }));
 
-  // Clave de Gemini: se guarda cifrada y nunca se devuelve a la interfaz
-  ipcMain.handle('ai:setKey', (_, key: string) => { setGeminiKey(String(key ?? '')); geminiCheck = null; return engineStatus(); });
+  // Claves de API: se guardan cifradas (una por proveedor) y NUNCA se devuelven a la interfaz: solo si hay una guardada
+  ipcMain.handle('ai:setKey', async (_, id: string, key: string, model?: string) => {
+    if (!isProvider(id)) throw new Error('Unknown provider');
+    setApiKey(id, String(key ?? '').slice(0, 500));
+    aiCheck = null;
+    return keyState(id, true, String(model ?? ''));
+  });
+  ipcMain.handle('ai:keyState', (_, id: string, verify?: boolean, model?: string) => keyState(id, !!verify, String(model ?? '')));
   ipcMain.handle('meeting:topic', (_, topic: string) => {
     meetingTopic = String(topic ?? '').trim().slice(0, 300);
     if (meeting) { meeting.topic = meetingTopic || undefined; saveMeeting(meeting); refreshBrief(true); }
   });
-  ipcMain.handle('ai:openKeyPage', () => shell.openExternal('https://aistudio.google.com/apikey'));
-  ipcMain.handle('ai:openOllamaPage', () => shell.openExternal('https://ollama.com/download/windows'));
-  ipcMain.handle('ollama:status', (_, start?: boolean) => ollamaStatus(!!start));
-  ipcMain.handle('ollama:pull', async () => {
-    let error = '';
-    try { await pullOllamaModel(); }
-    catch (e) { error = T('Could not download the model: {e}', { e: e instanceof Error ? e.message : String(e) }); }
-    return { ...(await ollamaStatus()), error };
-  });
+  ipcMain.handle('ai:openKeyPage', (_, id: string) => shell.openExternal(providerInfo(isProvider(id) ? id : 'gemini').keyUrl));
 
   // Controles de la ventana (la barra de título es propia)
   ipcMain.handle('win:state', () => ({ mini, pinned }));
@@ -825,7 +744,7 @@ function notifySoon(e: CalEvent) {
   n.show();
 }
 
-const usageInfo = (): Usage => ({ ...usageToday(), limit: settings.geminiDailyLimit, hidden: redactor.hidden });
+const usageInfo = (): Usage => ({ ...usageToday(), limit: settings.dailyLimit, hidden: redactor.hidden });
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
@@ -859,7 +778,6 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
 
   registerIpc();
-  onAiNotice((m) => send('notice', m));
   onUsage(() => send('usage', usageInfo()));
   syncRedactor();
   app.setAppUserModelId('com.local.subtitlecopilot'); // necesario para las notificaciones de Windows
@@ -890,7 +808,6 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   whisper.stop(); fullscreen?.stop(); calendar?.stop(); flushUsage();
-  if (settings.llmProvider === 'ollama' || usedOllama) void unloadOllama(settings);
   globalShortcut.unregisterAll();
 });
 app.on('window-all-closed', () => app.quit());

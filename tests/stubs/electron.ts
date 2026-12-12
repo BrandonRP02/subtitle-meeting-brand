@@ -6,6 +6,10 @@ export const ipcMain = { handle: (channel: string, fn: Handler) => { handlers.se
 export const dialog = {
   files: [] as string[],
   showOpenDialog: async () => ({ canceled: !dialog.files.length, filePaths: dialog.files }),
+  saveTo: '' as string,                                  // ruta que «elige» el usuario al guardar (vacía: cancela)
+  showSaveDialog: async () => ({ canceled: !dialog.saveTo, filePath: dialog.saveTo || undefined }),
 };
 export const app = { dir: '', getPath: () => app.dir, isPackaged: false, getAppPath: () => process.cwd() };
 export const safeStorage = { isEncryptionAvailable: () => false };
+// net.fetch de Chromium → el fetch de Node (las pruebas lo sustituyen por un servidor simulado)
+export const net = { fetch: (url: string, init?: RequestInit) => globalThis.fetch(url, init) };

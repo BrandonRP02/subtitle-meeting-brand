@@ -245,3 +245,21 @@ test('texto plano: UTF-8 o Windows-1252, y se rechaza lo que no se puede leer', 
   assert.throws(() => extractText('a.exe', Buffer.from('MZ')), /Unsupported/);
   assert.throws(() => extractText('a.txt', Buffer.from('   \n ')), /no text/);
 });
+
+test('habilidades de automatización: n8n, Zapier, webhooks, OAuth; «CI/CD» es una sola habilidad', () => {
+  const job = 'Experience with n8n or Zapier, REST APIs, webhooks and OAuth. CI/CD pipelines and Docker are a plus. Integrate OpenAI APIs.';
+  const cv = 'Automaticé flujos en n8n con la API de OpenAI y Google Sheets. Uso Git y Docker.';
+  const g = gapAnalysis(job, cv, 'en');
+  const names = (xs: { name: string }[]) => xs.map((x) => x.name);
+  for (const s of ['n8n', 'Docker', 'OpenAI']) assert.ok(names(g.matched).includes(s), `matched ${s}`);
+  for (const s of ['Zapier', 'Webhooks', 'OAuth', 'CI/CD']) assert.ok(names(g.missing).includes(s), `missing ${s}`);
+  assert.ok(!names(g.missing).includes('CI') && !names(g.matched).includes('CD'));
+});
+
+test('preguntas desde el CV: no usan la línea de contacto (correo, teléfono, enlaces) como logro', () => {
+  const cv = 'Ana Pérez\nBogotá | ana@example.com | +57 300 000 0000 linkedin.com/in/ana | github.com/ana\nReduje el tiempo de respuesta de 4 horas a 20 minutos para 300 clientes con un asistente en Python.';
+  const qs = questionsFromDocs({ cv, lang: 'en' }).map((q) => q.text);
+  assert.equal(qs.length, 1);
+  assert.match(qs[0], /Reduje el tiempo/);
+  assert.ok(!qs.some((q) => /ana@example|linkedin|\+57/.test(q)));
+});

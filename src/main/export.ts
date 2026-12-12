@@ -4,6 +4,7 @@ import { writeFileSync } from 'node:fs';
 import type { Meeting } from '../shared';
 import { meetingHtml, meetingMarkdown, notionBlocks, notionPageId } from './report';
 import { locale, T } from '../i18n';
+import { scrub } from './ai-core';
 
 const safeName = (m: Meeting) =>
   `${(m.topic || m.title).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)} ${new Date(m.startedAt).toISOString().slice(0, 10)}`;
@@ -56,7 +57,7 @@ export async function exportNotion(m: Meeting, token: string, parent: string): P
     if (!r.ok) {
       if (r.status === 401) throw new Error(T('Notion rejected the token. Check it in Settings › Export to Notion.'));
       if (r.status === 404) throw new Error(T("Notion can't find the page: share it with your integration (… › Connections › your integration)."));
-      throw new Error(`Notion ${r.status}: ${j.message ?? ''}`);
+      throw new Error(scrub(`Notion ${r.status}: ${j.message ?? ''}`, [token]));
     }
     return j;
   };

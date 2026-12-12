@@ -3,6 +3,12 @@ import { generate, type Msg } from './ai';
 import { currentTurn, detectLang, partialStrings, speakerName, type TurnSeg } from './text';
 import { getLang } from '../i18n';
 
+/** Cuánta transcripción cabe en una sola petición, según el proveedor (caracteres, con margen). Los modelos de Gemini, Claude y
+ *  OpenAI admiten reuniones enteras; los demás tienen contextos más cortos o dependen del modelo elegido. */
+const CTX_CHARS: Partial<Record<Settings['llmProvider'], number>> = {
+  gemini: 400000, anthropic: 400000, openai: 400000, xai: 400000, mistral: 300000, deepseek: 250000, groq: 250000, together: 250000, openrouter: 120000, cerebras: 60000,
+};
+
 export { currentTurn };
 
 const REPLIES_SCHEMA = {
@@ -105,7 +111,7 @@ export async function updateBrief(s: Settings, ctx: MeetingCtx, recent: TurnSeg[
   const system = en ? BRIEF_SYSTEM_EN : BRIEF_SYSTEM_ES;
   const run = async (search: boolean) => {
     let out = '';
-    for await (const t of generate(s, { kind: 'brief', system, messages: [{ role: 'user', content: user }], maxTokens: 600, search, fallback: false })) out += t;
+    for await (const t of generate(s, { kind: 'brief', system, messages: [{ role: 'user', content: user }], maxTokens: 600, search })) out += t;
     return out.trim();
   };
   let out: string;
@@ -210,7 +216,7 @@ const SUMMARY_SYSTEM_ES =
 export async function summarize(s: Settings, m: Meeting, prior: Omit<Meeting, 'segments'>[] = [], history = ''): Promise<{ summary: string; followup?: Followup }> {
   const en = getLang() === 'en';
   let tr = m.segments.map((x) => `${speakerName(x, m.speakers, en ? 'Me' : 'Yo', en ? 'Other' : 'Otro')}: ${x.text}`).join('\n');
-  const limit = s.llmProvider === 'gemini' ? 400000 : 14000; // Gemini admite reuniones enteras; la IA local, ~8k tokens
+  const limit = CTX_CHARS[s.llmProvider] ?? 120000; // cuánta transcripción cabe en el contexto del modelo (en caracteres; el resto se resume por los extremos)
   if (tr.length > limit) tr = tr.slice(0, limit * 0.4) + '\n[...]\n' + tr.slice(-limit * 0.6);
   const people = m.attendees?.map((a) => a.name).join(', ');
   const system = en

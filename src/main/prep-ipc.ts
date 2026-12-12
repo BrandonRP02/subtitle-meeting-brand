@@ -1,8 +1,8 @@
 // Canales entre la interfaz y los motores de entrevista y estudio. Todo es local y determinista: sin IA y sin red.
 import { dialog, ipcMain, type BrowserWindow } from 'electron';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
-import type { Card, DocKind, Feedback, GapReport, PrepDoc, Question } from '../shared';
+import type { Audience, Card, DocKind, Feedback, GapReport, PrepDoc, Question } from '../shared';
 import { getLang, T } from '../i18n';
 import { schedule, suggestedGrade, isDue, type Grade } from './srs';
 import { fromBank, pickQuestions, type PickOpts } from './questions';
@@ -12,6 +12,9 @@ import { IMPORT_EXTS, extractText } from './extract';
 import { analyzeAssignment, buildCards, buildQuiz, coverage, searchDocs, STUDY_KINDS, type StudyDoc } from './study';
 import { interviewStats, recordAttempt, studyStats } from './progress';
 import { addDoc, deleteDoc, getDoc, getDocs, listDocs, loadPrep, savePrep, type PrepState } from './prep-store';
+import { buildLesson, lessonMarkdown, lessonTopics } from './teach';
+import { agendaMarkdown, buildAgenda, coachOverview, type MeetingKind } from './coach';
+import { allMeetings } from './store';
 import { shuffle } from './util';
 
 type L = 'en' | 'es';
@@ -23,6 +26,21 @@ const int = (v: unknown, lo: number, hi: number, d: number) => { const n = Math.
 const practiceLang = (v: unknown): L => (v === 'en' || v === 'es' ? v : getLang());
 const latest = (docs: PrepDoc[], kind: DocKind) => docs.filter((d) => d.kind === kind).sort((a, b) => b.addedAt - a.addedAt)[0];
 const toStudy = (d: PrepDoc): StudyDoc => ({ id: d.id, title: d.title, subject: d.subject, kind: d.kind, text: d.text });
+
+const MAX_FILE = 25_000_000;
+/** Lee un archivo (texto, Word o PDF) y lo guarda en la biblioteca con el nombre del archivo como título. */
+const importFile = (name: string, buf: Buffer, kind: unknown, subject: unknown) =>
+  addDoc({ title: basename(name, extname(name)), subject: str(subject, 100), kind: str(kind, 20), text: extractText(name, buf) });
+
+/** Guarda un documento Markdown donde elija el usuario. Devuelve la ruta, o null si cancela. */
+async function saveMarkdown(win: BrowserWindow | null, title: string, md: string): Promise<string | null> {
+  const name = title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'document';
+  const opts: Electron.SaveDialogOptions = { defaultPath: `${name}.md`, filters: [{ name: 'Markdown', extensions: ['md'] }] };
+  const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+  if (r.canceled || !r.filePath) return null;
+  writeFileSync(r.filePath, md, 'utf8');
+  return r.filePath;
+}
 
 /** Banco + preguntas generadas con tu CV y la oferta + tus propios bancos de preguntas. */
 function buildPool(practice: L): Question[] {
@@ -56,18 +74,24 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null) {
     const win = getWin();
     const opts: Electron.OpenDialogOptions = {
       title: T('Import documents'), properties: ['openFile', 'multiSelections'],
-      filters: [{ name: T('Text and Word documents'), extensions: IMPORT_EXTS }],
+      filters: [{ name: T('Text, Word and PDF documents'), extensions: IMPORT_EXTS }],
     };
     const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
     const added = [] as ReturnType<typeof addDoc>[], errors: string[] = [];
     for (const file of r.canceled ? [] : r.filePaths) {
       try {
-        if (statSync(file).size > 25_000_000) throw new Error(T('The file is too large (25 MB maximum).'));
-        const text = extractText(basename(file), readFileSync(file));
-        added.push(addDoc({ title: basename(file, extname(file)), subject: str(subject, 100), kind: str(kind, 20), text }));
+        if (statSync(file).size > MAX_FILE) throw new Error(T('The file is too large (25 MB maximum).'));
+        added.push(importFile(basename(file), readFileSync(file), kind, subject));
       } catch (e) { errors.push(`${basename(file)}: ${e instanceof Error ? e.message : String(e)}`); }
     }
     return { added, errors };
+  });
+  // Archivos arrastrados a la ventana: llegan como bytes (el proceso de la interfaz no ve rutas) y se tratan igual que los elegidos en el cuadro
+  ipcMain.handle('prep:docs:importData', (_, o: { name?: string; kind?: string; subject?: string; data?: Uint8Array }) => {
+    const d = o?.data;
+    if (!(d instanceof Uint8Array)) throw new Error(T('Unsupported file type. Use .txt, .md, .docx or .pdf, or paste the text.'));
+    if (d.byteLength > MAX_FILE) throw new Error(T('The file is too large (25 MB maximum).'));
+    return importFile(basename(str(o?.name, 260)), Buffer.from(d.buffer, d.byteOffset, d.byteLength), o?.kind, o?.subject);
   });
 
   // ---------- Entrevistas ----------
@@ -81,7 +105,7 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null) {
   ipcMain.handle('prep:iv:start', (_, o: { level?: unknown; cat?: unknown; count?: unknown; lang?: unknown }) => {
     const lang = practiceLang(o?.lang);
     const level = o?.level === 'mix' || o?.level === 'all' ? o.level : ([1, 2, 3] as const).find((n) => n === Number(o?.level)) ?? 'all';
-    const cats = ['intro', 'behavioral', 'situational', 'thinking', 'closing', 'docs', 'custom'];
+    const cats = ['intro', 'behavioral', 'situational', 'thinking', 'closing', 'meeting', 'docs', 'custom'];
     const cat = cats.includes(String(o?.cat)) ? (o.cat as PickOpts['cat']) : 'all';
     const pool = buildPool(lang);
     const questions = pickQuestions(pool, state.srs, { level, cat, count: int(o?.count, 1, 30, 10) });
@@ -135,6 +159,38 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null) {
   ipcMain.handle('prep:st:assign', (_, o: { text: string; subject?: string }) => analyzeAssignment(str(o?.text, 20000), notes(o?.subject)));
   ipcMain.handle('prep:st:check', (_, o: { answer: string; ideas: string[] }) =>
     coverage(str(o?.answer, 20000), (Array.isArray(o?.ideas) ? o.ideas : []).slice(0, 40).map((x) => str(x, 60))));
+
+  // ---------- Enseñar: plan de clase con tus apuntes ----------
+  const lessonFor = (o: { topic?: string; subject?: string; minutes?: number; audience?: string }) => {
+    const audience: Audience = o?.audience === 'beginners' || o?.audience === 'advanced' ? o.audience : 'general';
+    const plan = buildLesson(notes(o?.subject), { topic: str(o?.topic, 80), subject: str(o?.subject, 100), minutes: int(o?.minutes, 10, 180, 45), audience });
+    if (!plan) throw new Error(T('No notes to plan a lesson from. Add your notes in Study › Library first.'));
+    return plan;
+  };
+  ipcMain.handle('prep:teach:topics', (_, subject?: string) => lessonTopics(notes(subject)));
+  ipcMain.handle('prep:teach:plan', (_, o: { topic?: string; subject?: string; minutes?: number; audience?: string }) => {
+    const plan = lessonFor(o);
+    return { plan, markdown: lessonMarkdown(plan) };
+  });
+  ipcMain.handle('prep:teach:save', async (_, o: { topic?: string; subject?: string; minutes?: number; audience?: string }) => {
+    const plan = lessonFor(o);
+    return saveMarkdown(getWin(), plan.title, lessonMarkdown(plan));
+  });
+
+  // ---------- Reuniones: tus hábitos y la agenda ----------
+  ipcMain.handle('prep:coach:overview', () => coachOverview(allMeetings()));
+  const agendaFor = (o: { goal?: string; topics?: unknown; minutes?: number; kind?: string; lang?: string }) => {
+    const lang = practiceLang(o?.lang);
+    const kind = (['decision', 'status', 'brainstorm', 'oneonone'] as const).find((k) => k === o?.kind) ?? 'decision';
+    const topics = (Array.isArray(o?.topics) ? o.topics : str(o?.topics, 2000).split('\n')).slice(0, 12).map((x) => str(x, 120));
+    const plan = buildAgenda({ goal: str(o?.goal, 200), topics, minutes: int(o?.minutes, 10, 240, 30), kind: kind as MeetingKind, lang });
+    return { plan, markdown: agendaMarkdown(plan, lang) };
+  };
+  ipcMain.handle('prep:coach:agenda', (_, o: Parameters<typeof agendaFor>[0]) => agendaFor(o));
+  ipcMain.handle('prep:coach:save', async (_, o: Parameters<typeof agendaFor>[0]) => {
+    const a = agendaFor(o);
+    return saveMarkdown(getWin(), a.plan.title, a.markdown);
+  });
 
   ipcMain.handle('prep:reset', (_, scope: string) => {
     const study = (k: string) => k.startsWith('k');

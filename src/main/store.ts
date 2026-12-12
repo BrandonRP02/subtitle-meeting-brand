@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron';
 import { dirname, join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
-import { DEFAULT_SETTINGS, type Meeting, type Settings } from '../shared';
+import { migrateSettings, providerInfo, type KeySource, type Meeting, type ProviderId, type Settings } from '../shared';
 import { downloadDir } from './setup';
 import { T } from '../i18n';
 
@@ -20,38 +20,27 @@ export const dataDir = () => {
   return d;
 };
 
-const SCHEMA = 6; // v6: Gemini 3.5 Flash-Lite · v5: IA por API (Gemini) · v4: LLM llama3.2:3b · v3: Whisper large-v3-turbo
+const SCHEMA = 7; // v7: sin IA local, varios proveedores de API · v6: Gemini 3.5 Flash-Lite · v5: IA por API (Gemini) · v3: Whisper large-v3-turbo
 
 export function loadSettings(): Settings {
   try {
-    const saved = JSON.parse(readFileSync(join(dataDir(), 'settings.json'), 'utf8'));
-    const merged: Settings = { ...DEFAULT_SETTINGS, ...saved };
-    if (saved.schema !== SCHEMA) {
-      merged.whisperModel = DEFAULT_SETTINGS.whisperModel;
-      merged.whisperThreads = DEFAULT_SETTINGS.whisperThreads;
-      merged.llmModel = DEFAULT_SETTINGS.llmModel;
-      merged.geminiModel = DEFAULT_SETTINGS.geminiModel;
-    }
-    return merged;
+    return migrateSettings(JSON.parse(readFileSync(join(dataDir(), 'settings.json'), 'utf8')));
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return migrateSettings({ schema: SCHEMA });
   }
 }
 export function saveSettings(s: Settings) {
   writeFileSync(join(dataDir(), 'settings.json'), JSON.stringify({ ...s, schema: SCHEMA }, null, 2));
 }
 
-// ---------- Clave de API de Gemini ----------
-// Orígenes, por prioridad: 1) la guardada desde Ajustes (cifrada con DPAPI de Windows), 2) GEMINI_API_KEY en un archivo
-// .env junto al ejecutable (app empaquetada) o en la carpeta del proyecto (npm start).
-let envCache: string | null = null;
-
-// ---------- Secretos (clave de Gemini, enlace privado del calendario, token de Notion) ----------
-// Se guardan cifrados con DPAPI de Windows (solo tu usuario de Windows puede descifrarlos) y nunca vuelven a la interfaz.
-const SECRET_FILES = { gemini: 'gemini.key', calendar: 'calendar.key', notion: 'notion.key' } as const;
-export type SecretName = keyof typeof SECRET_FILES;
+// ---------- Secretos: claves de API, enlace privado del calendario y token de Notion ----------
+// Se guardan cifrados con DPAPI de Windows (solo tu usuario de Windows puede descifrarlos) y NUNCA vuelven a la interfaz:
+// Ajustes solo sabe si hay una guardada. Orígenes de una clave de API, por prioridad: 1) la guardada desde Ajustes,
+// 2) la variable del proveedor (p. ej. GEMINI_API_KEY) en un archivo .env junto al ejecutable (app empaquetada) o en la
+// carpeta del proyecto (npm start). Ese .env está en .gitignore.
+export type SecretName = 'calendar' | 'notion' | `key-${ProviderId}`;
+const secretFile = (n: SecretName) => join(dataDir(), n === 'key-gemini' ? 'gemini.key' : n.startsWith('key-') ? `${n.slice(4)}.key` : `${n}.key`);
 const secretCache: Partial<Record<SecretName, string>> = {};
-const secretFile = (n: SecretName) => join(dataDir(), SECRET_FILES[n]);
 
 export function getSecret(n: SecretName): string {
   if (secretCache[n] !== undefined) return secretCache[n]!;
@@ -68,28 +57,34 @@ export function setSecret(n: SecretName, value: string) {
   writeFileSync(secretFile(n), safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(v) : Buffer.from(v, 'utf8'));
 }
 
-/** Lee GEMINI_API_KEY de un .env (formato CLAVE=valor; admite comillas y comentarios con #). */
-function envKey(): string {
-  if (envCache !== null) return envCache;
-  envCache = '';
+/** Lee una variable (CLAVE=valor; admite comillas y comentarios con #) de un .env. */
+const envCache = new Map<string, string>();
+function envKey(name: string): string {
+  const hit = envCache.get(name);
+  if (hit !== undefined) return hit;
+  envCache.set(name, '');
   const dirs = app.isPackaged ? [dirname(process.execPath)] : [app.getAppPath()];
   for (const d of dirs) {
     try {
       for (const line of readFileSync(join(d, '.env'), 'utf8').split(/\r?\n/)) {
-        const m = line.match(/^\s*GEMINI_API_KEY\s*=\s*(.*?)\s*$/);
-        if (m) { envCache = m[1].replace(/^(['"])(.*)\1$/, '$2').replace(/\s+#.*$/, '').trim(); return envCache; }
+        const m = line.match(new RegExp(`^\\s*${name}\\s*=\\s*(.*?)\\s*$`));
+        if (m) {
+          const q = m[1].match(/^(['"])(.*?)\1(?:\s+#.*)?$/);   // "valor" # comentario
+          const v = (q ? q[2] : m[1].replace(/\s+#.*$/, '')).trim();
+          envCache.set(name, v);
+          return v;
+        }
       }
     } catch { /* sin .env en esta carpeta */ }
   }
-  return envCache;
+  return '';
 }
 
-const storedKey = () => getSecret('gemini');
-
-export const getGeminiKey = (): string => storedKey() || envKey();
+const storedKey = (p: ProviderId) => getSecret(`key-${p}`);
+export const getApiKey = (p: ProviderId): string => storedKey(p) || envKey(providerInfo(p).env);
 /** De dónde sale la clave en uso (para mostrarlo en Ajustes). */
-export const geminiKeySource = (): 'ajustes' | 'env' | '' => (storedKey() ? 'ajustes' : envKey() ? 'env' : '');
-export const setGeminiKey = (key: string) => setSecret('gemini', key);
+export const apiKeySource = (p: ProviderId): KeySource => (storedKey(p) ? 'ajustes' : envKey(providerInfo(p).env) ? 'env' : '');
+export const setApiKey = (p: ProviderId, key: string) => setSecret(`key-${p}`, key);
 
 // Los ids son UUID: cualquier otra cosa se rechaza (evita que un id con "..\\" lea o borre archivos fuera de la carpeta)
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

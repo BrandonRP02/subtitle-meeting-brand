@@ -2,7 +2,7 @@
   "name": "subtitle-copilot",
   "productName": "Subtitle Copilot",
   "version": "0.3.1",
-  "description": "Meeting copilot for Windows: live ES/EN captions with local GPU Whisper, reply suggestions and summaries with cross-session memory (Google Gemini or local AI).",
+  "description": "Meeting copilot for Windows: live ES/EN captions with local GPU Whisper, reply suggestions and summaries with cross-session memory (bring your own API key: Gemini, Claude, OpenAI, Groq and more).",
   "author": "BrandonRP02",
   "license": "MIT",
   "repository": {
@@ -13,8 +13,10 @@
   "keywords": [
     "electron",
     "whisper",
+    "llm",
     "gemini",
-    "ollama",
+    "claude",
+    "openai",
     "transcription",
     "subtitles",
     "meeting-assistant",
@@ -42,8 +44,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11",
-    "ollama": "^0.6.4"
+    "electron-updater": "^6.8.11"
   },
   "build": {
     "appId": "com.local.subtitlecopilot",

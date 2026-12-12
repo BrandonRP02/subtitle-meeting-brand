@@ -40,6 +40,12 @@
           <button data-tab="study">
             <svg viewBox="0 0 24 24"><path d="M3 9l9-4 9 4-9 4zM7 11v5c0 1.4 2.2 2.6 5 2.6s5-1.2 5-2.6v-5M21 9v6"/></svg>Study
           </button>
+          <button data-tab="teach">
+            <svg viewBox="0 0 24 24"><path d="M3 4h18v12H3zM8 20h8M12 16v4M7 8h6M7 11h4"/></svg>Teach
+          </button>
+          <button data-tab="coach">
+            <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Coach
+          </button>
           <button data-tab="settings">
             <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg>Settings
           </button>
@@ -147,6 +153,7 @@
                     <option value="situational">Situational</option>
                     <option value="thinking">Problem solving</option>
                     <option value="closing">Closing</option>
+                    <option value="meeting">Work meetings</option>
                     <option value="docs">From my CV and job posting</option>
                     <option value="custom">My own question banks</option>
                   </select>
@@ -171,7 +178,7 @@
           <div class="pane" id="iv-docs">
             <div class="meetings-grid">
               <section class="card glass scrolls form">
-                <p class="hint-box">Add your CV and the job posting you are applying to: the questions are generated from them, and the skills they ask for are compared with the ones on your CV. You can also load your own question bank. Everything stays on your PC.</p>
+                <p class="hint-box">Add your CV and the job posting you are applying to: the questions are generated from them, and the skills they ask for are compared with the ones on your CV. You can also load your own question bank. Everything stays on your PC. Use «Import file…» or drop .txt, .md, .docx and .pdf files on this form.</p>
                 <label>Type
                   <select id="ivd-kind">
                     <option value="job">Job posting</option>
@@ -183,7 +190,7 @@
                   <input id="ivd-title" maxlength="120" spellcheck="false" placeholder="E.g. Backend Engineer at Acme" />
                 </label>
                 <label>Text
-                  <textarea id="ivd-text" rows="8" placeholder="Paste the text here…"></textarea>
+                  <textarea id="ivd-text" rows="8" placeholder="Paste the text here or drop a file…"></textarea>
                 </label>
                 <div class="key-row">
                   <button class="cta small" id="ivd-add" type="button">Add</button>
@@ -268,17 +275,110 @@
                   <input id="stl-title" maxlength="120" spellcheck="false" placeholder="E.g. Unit 3 notes" />
                 </label>
                 <label>Text
-                  <textarea id="stl-text" rows="8" placeholder="Paste the text here…"></textarea>
+                  <textarea id="stl-text" rows="8" placeholder="Paste the text here or drop a file…"></textarea>
                 </label>
                 <div class="key-row">
                   <button class="cta small" id="stl-add" type="button">Add</button>
                   <button class="ghost" id="stl-import" type="button">Import file…</button>
                 </div>
                 <p id="stl-msg" class="key-state muted"></p>
-                <p class="hint-box">Supported files: .txt, .md and .docx. For a PDF, copy its text and paste it here. Titles written as «# Title», numbered («2.1 Title») or in CAPITALS help to split your notes into sections.</p>
+                <p class="hint-box">Supported files: .txt, .md, .docx and .pdf (scanned PDFs made of images have no text to read). Use «Import file…» or drop them on this form. Titles written as «# Title», numbered («2.1 Title») or in CAPITALS help to split your notes into sections.</p>
               </section>
               <section class="card glass scrolls" id="stl-list"></section>
             </div>
+          </div>
+        </section>
+
+        <!-- ============ ENSEÑAR (sin IA: prepara una clase con tus apuntes) ============ -->
+        <section id="tab-teach" class="tab">
+          <header class="hero">
+            <div>
+              <h1>Teach</h1>
+              <p class="muted">Prepare a class from your own notes: objectives, a minute-by-minute plan, questions to ask, an exit ticket and follow-up tasks. No AI involved: it organizes what you wrote.</p>
+            </div>
+            <div class="hero-right">
+              <label class="pick">Subject
+                <select id="tc-subject"><option value="">All subjects</option></select>
+              </label>
+            </div>
+          </header>
+          <div class="meetings-grid">
+            <section class="card glass scrolls form">
+              <label>Topic
+                <select id="tc-topic"><option value="">The whole subject</option></select>
+              </label>
+              <label>Minutes of class
+                <select id="tc-min"><option value="20">20</option><option value="30">30</option><option value="45" selected>45</option><option value="60">60</option><option value="90">90</option><option value="120">120</option></select>
+              </label>
+              <label>Audience
+                <select id="tc-aud">
+                  <option value="general">General audience</option>
+                  <option value="beginners">Beginners</option>
+                  <option value="advanced">Advanced</option>
+                </select>
+              </label>
+              <button class="cta small" id="tc-go" type="button">Prepare the class</button>
+              <p class="hint-box">Your notes live in Study › Library (you can drop .txt, .md, .docx and .pdf files there). Every heading in a note becomes a topic you can teach.</p>
+            </section>
+            <section class="card glass scrolls" id="tc-stage"></section>
+          </div>
+        </section>
+
+        <!-- ============ REUNIONES DE TRABAJO (sin IA: tus hábitos, la agenda y situaciones para ensayar) ============ -->
+        <section id="tab-coach" class="tab">
+          <header class="hero">
+            <div>
+              <h1>Meeting coach</h1>
+              <p class="muted">See how you come across in your saved meetings, plan the next one and rehearse typical work situations. No AI involved: it only measures what you said, not whether it was right.</p>
+            </div>
+            <div class="seg" id="co-seg">
+              <button data-p="habits" class="on">My habits</button>
+              <button data-p="plan">Plan a meeting</button>
+              <button data-p="practice">Rehearse</button>
+            </div>
+          </header>
+
+          <div class="pane on" id="co-habits"><section class="card glass scrolls" id="coh-stage"></section></div>
+
+          <div class="pane" id="co-plan">
+            <div class="meetings-grid">
+              <section class="card glass scrolls form">
+                <label>Goal of the meeting
+                  <input id="cop-goal" maxlength="200" spellcheck="true" placeholder="E.g. decide the launch date" />
+                </label>
+                <label>Topics <small>(one per line)</small>
+                  <textarea id="cop-topics" rows="5" placeholder="E.g. Budget, risks, next steps"></textarea>
+                </label>
+                <label>Minutes
+                  <select id="cop-min"><option value="15">15</option><option value="30" selected>30</option><option value="45">45</option><option value="60">60</option><option value="90">90</option></select>
+                </label>
+                <label>Type of meeting
+                  <select id="cop-kind">
+                    <option value="decision">Make a decision</option>
+                    <option value="status">Status update</option>
+                    <option value="brainstorm">Brainstorm</option>
+                    <option value="oneonone">One-to-one</option>
+                  </select>
+                </label>
+                <label>Language of the agenda
+                  <select id="cop-lang">
+                    <option value="ui">Same as the interface</option>
+                    <option value="en">English</option>
+                    <option value="es">Spanish</option>
+                  </select>
+                </label>
+                <button class="cta small" id="cop-go" type="button">Build the agenda</button>
+              </section>
+              <section class="card glass scrolls" id="cop-stage"></section>
+            </div>
+          </div>
+
+          <div class="pane" id="co-practice">
+            <section class="card glass scrolls">
+              <div class="card-head"><h2>Rehearse work-meeting situations</h2></div>
+              <p class="muted">Twelve situations from basic to advanced: opening a meeting, being interrupted, disagreeing with your manager, delivering bad news, closing with decisions… You type what you would say and get a checklist of structure and key ideas, with the same spaced repetition as the interview practice.</p>
+              <div class="row"><button class="cta small" id="cop-practice" type="button">Start rehearsing</button></div>
+            </section>
           </div>
         </section>
 
@@ -295,64 +395,33 @@
               </label>
             </div>
             <fieldset class="ai-box">
-              <legend>Artificial intelligence <small>(suggestions and summaries)</small></legend>
+              <legend>Artificial intelligence <small>(suggestions, translation and summaries)</small></legend>
               <div class="grid2">
                 <label>Provider
-                  <select name="llmProvider">
-                    <option value="gemini">Google Gemini (free API)</option>
-                    <option value="ollama">On your PC (Ollama)</option>
-                  </select>
+                  <select name="llmProvider" id="ai-provider" translate="no"></select>
                 </label>
-                <label data-ai="gemini">Gemini model
-                  <select name="geminiModel">
-                    <option value="gemini-3.5-flash-lite">3.5 Flash-Lite · fastest, ~0.7 s (recommended)</option>
-                    <option value="gemini-3.1-flash-lite">3.1 Flash-Lite · alternative, ~1-2 s</option>
-                    <option value="gemini-3.6-flash">3.6 Flash · smarter, slower and sometimes overloaded</option>
-                  </select>
+                <label>Model
+                  <input name="llmModel" id="ai-model" list="ai-models" autocomplete="off" spellcheck="false" translate="no" />
+                  <datalist id="ai-models"></datalist>
                 </label>
               </div>
-              <div data-ai="gemini" class="ai-gemini">
-                <label>Gemini API key
+              <div class="ai-keybox">
+                <label>API key
                   <div class="key-row">
-                    <input id="gemini-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key here" />
+                    <input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key here" />
                     <button type="button" class="ghost" id="key-save">Save key</button>
                     <button type="button" class="ghost danger" id="key-clear">Remove</button>
                   </div>
                 </label>
                 <p id="key-state" class="key-state muted"></p>
+                <p id="model-state" class="key-state muted" hidden></p>
                 <p class="hint-box">
-                  No key yet? <a href="#" id="key-get">Create one for free in Google AI Studio</a>: sign in with your Google account,
-                  press «Create API key» and paste it here. It is stored encrypted on your PC.<br />
-                  <b>Privacy:</b> on the free tier, Google may use what is sent (the meeting text) to improve its products,
-                  and human reviewers may read it. Audio is always transcribed on your PC: only text reaches Google.
+                  No key yet? <a href="#" id="key-get">Open the key page of the selected provider</a>, create an API key and paste it here.
+                  Each provider keeps its own key. It is stored encrypted on your PC and is never shown again.<br />
+                  <b>Privacy:</b> audio is always transcribed on your PC; only the meeting text (with the sensitive data you choose to hide)
+                  is sent to the provider. On some free plans, the provider may use what it receives to improve its products: check its terms.
                 </p>
-                <label class="switch"><input type="checkbox" name="localFallback" /><span></span>If Gemini fails or the free quota runs out, use the local AI (Ollama)</label>
-              </div>
-            </fieldset>
-            <fieldset id="ollama-box">
-              <legend>Local AI <small translate="no">(Ollama)</small></legend>
-              <p id="ollama-state" class="key-state muted"></p>
-              <div class="hint-box steps">
-                <b>Step by step:</b> Nothing leaves your PC. Free, but slower than Gemini, especially without an NVIDIA GPU.
-                <ol>
-                  <li>Download Ollama for Windows from <a href="#" id="ollama-get" translate="no">ollama.com/download</a> and install it (free).</li>
-                  <li>Open Ollama once: it keeps running in the background (icon next to the clock).</li>
-                  <li>Press <b>Download model</b> below (about 2 GB, only once).</li>
-                  <li>Choose <b>On your PC (Ollama)</b> as the provider, or keep Gemini with the local fallback turned on.</li>
-                </ol>
-              </div>
-              <div class="key-row">
-                <button type="button" class="ghost hot" id="ollama-pull">Download model</button>
-                <button type="button" class="ghost" id="ollama-check">Check again</button>
-              </div>
-              <div class="setup-bar" id="ollama-bar" hidden><i></i></div>
-              <div class="grid2">
-                <label>Local AI model <small translate="no">(Ollama)</small>
-                  <input name="llmModel" />
-                </label>
-                <label>Ollama URL <small>(local AI)</small>
-                  <input name="ollamaUrl" />
-                </label>
+                <p id="ai-note" class="hint-box" hidden></p>
               </div>
             </fieldset>
             <fieldset>
@@ -369,19 +438,19 @@
               <label class="switch"><input type="checkbox" name="diarization" /><span></span>Tell each participant apart by their voice (Person 1, Person 2… you can name them)</label>
               <p class="hint-box">Translation uses the AI (one request per group of sentences). Voice identification is local and approximate: it separates different voices well, but may mix up two very similar ones.</p>
             </fieldset>
-            <fieldset data-ai="gemini">
-              <legend>Gemini privacy and quota</legend>
-              <label class="switch"><input type="checkbox" name="redactPII" /><span></span>Hide emails, phone numbers and long numbers (accounts, cards, IDs) from Google</label>
+            <fieldset>
+              <legend>Privacy and quota</legend>
+              <label class="switch"><input type="checkbox" name="redactPII" /><span></span>Hide emails, phone numbers and long numbers (accounts, cards, IDs) from the AI provider</label>
               <label class="switch"><input type="checkbox" name="redactNames" /><span></span>Also hide participant names</label>
               <div class="grid2">
                 <label>Words that are never sent <small>(comma-separated)</small>
                   <input name="redactTerms" placeholder="E.g. Acme Client, Project Phoenix" />
                 </label>
                 <label>Daily requests on your plan <small>(for the counter)</small>
-                  <input name="geminiDailyLimit" type="number" min="1" max="100000" />
+                  <input name="dailyLimit" type="number" min="1" max="100000" />
                 </label>
               </div>
-              <p class="hint-box">Hidden data is swapped for placeholders (e.g. <code translate="no">[EMAIL_1]</code>) before it leaves your PC, and the real data is put back in the replies. Check your plan's limit in Google AI Studio.</p>
+              <p class="hint-box">Hidden data is swapped for placeholders (e.g. <code translate="no">[EMAIL_1]</code>) before it leaves your PC, and the real data is put back in the replies. Check your plan's limit on the provider's website.</p>
             </fieldset>
             <fieldset>
               <legend>Calendar</legend>

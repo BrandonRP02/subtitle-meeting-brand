@@ -1,8 +1,8 @@
-// Descarga whisper.cpp (whisper-server.exe con CUDA), el modelo de Whisper, el detector de voz (VAD) y el LLM de Ollama.
+// Descarga whisper.cpp (whisper-server.exe con CUDA), el modelo de Whisper, y el detector de voz (VAD). La IA de sugerencias va por API: la clave se añade en Ajustes.
 // Uso:  npm run setup                        (Whisper en GPU NVIDIA con modelo large-v3-turbo; cae a CPU si no hay GPU)
 //       npm run setup -- --cpu               (binario solo CPU, mucho más ligero)
 //       npm run setup -- --force             (reinstala los binarios de Whisper)
-//       npm run setup -- --model large-v3-turbo-q5_0 --llm llama3.2:3b
+//       npm run setup -- --model large-v3-turbo-q5_0
 import { createWriteStream, existsSync, mkdirSync, readdirSync, copyFileSync, statSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,6 @@ const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
 const cpuOnly = args.includes('--cpu');
 const force = args.includes('--force');
 const model = opt('--model', 'large-v3-turbo-q5_0');
-const llm = opt('--llm', 'llama3.2:3b');
 
 const binDir = join(root, 'resources', 'whisper');
 const modelDir = join(root, 'resources', 'models');
@@ -94,12 +93,4 @@ const vfile = join(modelDir, 'ggml-silero-v5.1.2.bin');
 if (!existsSync(vfile)) await download('https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin', vfile);
 console.log('✓ detector de voz (VAD)');
 
-// 4) LLM en Ollama
-const v = spawnSync('ollama', ['--version'], { shell: true });
-if (v.status !== 0) {
-  console.log('\n⚠ Ollama no está en el PATH. Si ya lo instalaste, abre una terminal nueva. Si no: https://ollama.com/download y luego  ollama pull ' + llm);
-} else {
-  console.log(`Descargando modelo ${llm} con Ollama…`);
-  spawnSync('ollama', ['pull', llm], { stdio: 'inherit', shell: true });
-  console.log('✓ listo');
-}
+console.log('\n✓ listo. Para las sugerencias y los resúmenes añade tu clave de API (Gemini, Claude, OpenAI, Groq…) en Ajustes.');

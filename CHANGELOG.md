@@ -2,12 +2,20 @@
 
 ## Unreleased
 
-- **New Interview tab (no AI):** practice with 34 bilingual questions from basic to advanced (about you, behavioral/STAR, situational, problem solving, closing). A rule-based checker scores each answer on STAR cues, figures, key ideas, filler words and length, and says what to add; spaced repetition brings back what you rated *Again* or *Hard*; a *Progress* view shows your streak and your average by level and type.
-- **Your documents for interviews:** add your CV and a job posting (paste, or import `.txt`, `.md`, `.docx`) to get generated questions and a skills comparison, or load your own `Q:` / `A:` question bank.
+- **Bring your own AI provider:** besides Google Gemini you can now use **Anthropic Claude, OpenAI, Groq, OpenRouter, Mistral, DeepSeek, xAI Grok, Together AI and Cerebras**. Choose the provider and model in *Settings › Artificial intelligence*; every provider keeps its own key (stored encrypted), the key is checked when you save it and the models of your account are listed. Existing settings move to Gemini automatically.
+- **Removed the local AI (Ollama):** there is no local fallback or local provider any more, and the setup step and the `ollama` dependency are gone. Speech-to-text (Whisper) still runs on your PC.
+- **Keys stay hidden:** API keys, the calendar link and the Notion token use masked fields, are never sent back to the interface, and are removed from error messages. `.env` accepts one variable per provider (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, …); a quoted value followed by a comment is now read correctly.
+- **README rewritten** to describe what the app is for, with new English screenshots.
+- **New Interview tab (no AI):** practice with 46 bilingual questions from basic to advanced (about you, behavioral/STAR, situational, problem solving, closing, work meetings). A rule-based checker scores each answer on STAR cues, figures, key ideas, filler words and length, and says what to add; spaced repetition brings back what you rated *Again* or *Hard*; a *Progress* view shows your streak and your average by level and type.
+- **Your documents for interviews:** add your CV and a job posting (paste, or import or drop `.txt`, `.md`, `.docx`, `.pdf`) to get generated questions and a skills comparison, or load your own `Q:` / `A:` question bank.
 - **New Study tab (no AI):** turn your notes into flashcards (spaced repetition) and multiple-choice quizzes, search them (*Ask my notes*), and break down an assignment: structure of the answer, ideas from your notes and where to find them, plus a check of your draft against those ideas.
+- **PDF and Word files:** the Library and *My documents* now read `.pdf` (own reader with no dependencies: compressed streams, object streams, ToUnicode fonts, Chrome/Word/LibreOffice-style positioning) as well as `.docx` and text files, and you can **drag and drop** files onto the form. Scanned (image-only) and password-protected PDFs are reported clearly: there is no OCR.
+- **New Teach tab (no AI):** turns your notes into a lesson plan: objectives, a minute-by-minute timeline, vocabulary, questions with answers, an exit ticket with key, likely student questions and follow-up tasks. Checks whether your notes fit the time, exports to Markdown and lets you rehearse the explanation against your own notes.
+- **New Coach tab (no AI):** measures your habits in your saved meetings (talking time, pace, longest turn, questions, fillers and hedging, talking over others, commitments with a date, closing recap) with tips and a trend; builds a timed agenda with opening lines, roles and a closing checklist; and adds 12 work-meeting situations (a new *Work meetings* type) to the interview practice.
+- Definitions in notes are now detected sentence by sentence, so «X stands for…» no longer swallows the sentence that follows.
 - Practice language is independent of the interface language; everything is stored locally and works offline.
 - Search refactored so the BM25 ranking is reusable (no change in behavior).
-- 39 new tests (71 in total): the interview checker, spaced repetition, study engine, progress and the whole library → practice → review flow through the IPC channels, plus the check that every new text has its Spanish translation.
+- 90 new tests (122 in total): the interview checker, spaced repetition, study engine, progress, the PDF reader, lesson plans, the meeting coach and the whole library → practice → review → teach → coach flow through the IPC channels, plus the check that every new text has its Spanish translation.
 
 ## v0.3.1
 

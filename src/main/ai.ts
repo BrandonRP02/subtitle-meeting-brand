@@ -1,120 +1,49 @@
-// Proveedores de IA para sugerencias y resúmenes:
-//   · Google Gemini por API (por defecto): no usa la GPU del PC.
-//   · Ollama local: sin internet ni cuotas; también hace de respaldo si Gemini falla.
+// Proveedores de IA para sugerencias, traducción y resúmenes. Todos funcionan por API con tu propia clave: el audio se
+// transcribe siempre en tu PC y solo el TEXTO de la reunión (con los datos sensibles ocultos) llega al proveedor elegido.
+//   · Google Gemini (API propia, con búsqueda en Google opcional)
+//   · Anthropic Claude (API Messages)
+//   · OpenAI y los que hablan su mismo idioma: Groq, OpenRouter, Mistral, DeepSeek, xAI, Together y Cerebras
 import { net } from 'electron';
-import type { Settings } from '../shared';
-import { getGeminiKey } from './store';
+import { providerInfo, type ProviderInfo, type Settings } from '../shared';
+import { getApiKey } from './store';
 import type { Redactor } from './privacy';
-import { addTokens, recordGemini } from './usage';
+import { addTokens, recordRequest } from './usage';
 import { T } from '../i18n';
+import {
+  AiError, ThinkStripper, JsonOnly, apiError, claudeBody, fixClaudeCompat, fixOaCompat, newOaCompat, openaiBody, scrub, sseJson, suggestModel,
+  type ClaudeCompat, type GenReq, type OaCompat,
+} from './ai-core';
 
-// Las peticiones a Google salen por la pila de red de Chromium (net.fetch): mantiene la conexión abierta mucho más tiempo
+export { AiError, suggestModel };
+export type { GenReq, Msg } from './ai-core';
+
+// Las peticiones salen por la pila de red de Chromium (net.fetch): mantiene la conexión abierta mucho más tiempo
 // que la de Node (que la cierra a los ~4 s), así cada sugerencia no vuelve a pagar la negociación TLS (~150-300 ms).
 const gfetch = (url: string, init: RequestInit) => net.fetch(url, init);
 
-export interface Msg { role: 'user' | 'assistant'; content: string }
-export interface GenReq {
-  /** suggest: sugerencias (rápido) · summary: resumen final · brief: ficha de la reunión en segundo plano ·
-   *  ask: preguntas sobre tus reuniones · translate: traducción en vivo */
-  kind: 'suggest' | 'summary' | 'brief' | 'ask' | 'translate';
-  system: string;
-  messages: Msg[];
-  maxTokens: number;
-  /** Esquema JSON de la respuesta (salida estructurada). */
-  jsonSchema?: object;
-  /** Permite a Gemini buscar en Google (para identificar productos, nombres propios, jerga). */
-  search?: boolean;
-  /** false = si Gemini falla, NO usar la IA local (tareas de fondo que no merecen cargar la GPU). */
-  fallback?: boolean;
-}
-
-export class AiError extends Error {
-  constructor(msg: string, public status = 0, public retryAfterMs = 0, public fallbackOk = true) { super(msg); }
-}
-
-/** Avisos para la interfaz (p. ej. "se está usando la IA local"). Lo conecta main.ts. */
-let notice: (m: string) => void = () => {};
-export const onAiNotice = (fn: (m: string) => void) => { notice = fn; };
-/** true si en esta reunión se llegó a usar Ollama (para liberarlo al terminar). */
-export let usedOllama = false;
-export const resetUsage = () => { usedOllama = false; };
-
-/** Ocultación de datos sensibles antes de enviar texto a Google (lo configura main.ts según los ajustes). */
+/** Ocultación de datos sensibles antes de enviar texto al proveedor (lo configura main.ts según los ajustes). */
 let redactor: Redactor | null = null;
 export const setRedactor = (r: Redactor | null) => { redactor = r; };
 
-// =====================================================================
-// Ollama (local)
-// =====================================================================
-export async function ollamaModels(s: Settings): Promise<string[] | null> {
-  try {
-    const r = await fetch(`${s.ollamaUrl}/api/tags`, { signal: AbortSignal.timeout(1500) });
-    return ((await r.json()) as { models: { name: string }[] }).models.map((m) => m.name);
-  } catch { return null; }
-}
-const ollamaHasModel = async (s: Settings) => !!(await ollamaModels(s))?.some((m) => m === s.llmModel || m.startsWith(s.llmModel + ':'));
+const blockedUntil = new Map<string, number>(); // tras un 429 (cuota agotada) no se insiste hasta que pase el tiempo indicado
+let lastSuggest = 0;                            // las sugerencias se espacian entre sí (límites por minuto de los planes gratuitos)
 
-/** Contexto de las sugerencias: el mismo en warmup y en cada petición, o Ollama recargaría el modelo. */
-const SUGGEST_CTX = 2048;
-
-async function* ollama(s: Settings, req: GenReq, signal?: AbortSignal) {
-  usedOllama = true;
-  const messages = [{ role: 'system', content: req.system }, ...req.messages];
-  const options = req.kind === 'summary' || req.kind === 'ask'
-    ? { num_ctx: 8192, num_predict: req.maxTokens, temperature: 0.3 }
-    : { num_ctx: SUGGEST_CTX, num_predict: req.maxTokens, temperature: 0.4, top_p: 0.9, repeat_penalty: 1.1 };
-  const r = await fetch(`${s.ollamaUrl}/api/chat`, {
-    method: 'POST', signal,
-    body: JSON.stringify({ model: s.llmModel, messages, stream: true, think: false, keep_alive: '10m', options, ...(req.jsonSchema ? { format: req.jsonSchema } : {}) }),
-  });
-  if (!r.ok || !r.body) throw new AiError(`IA local (Ollama) ${r.status}: ${await r.text().catch(() => '')}`, r.status, 0, false);
-  const dec = new TextDecoder();
-  let buf = '';
-  for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
-    buf += dec.decode(chunk, { stream: true });
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (!line) continue;
-      const j = JSON.parse(line);
-      if (j.message?.content) yield j.message.content as string;
-    }
-  }
-}
-
-/** Precarga en curso: liberar la VRAM antes de que termine dejaría el modelo cargado igualmente. */
-let warming: Promise<void> = Promise.resolve();
-
-/** Libera el modelo local de la VRAM (esperando a que termine una precarga en curso). */
-export async function unloadOllama(s: Settings) {
-  await warming.catch(() => {});
-  try { await fetch(`${s.ollamaUrl}/api/generate`, { method: 'POST', body: JSON.stringify({ model: s.llmModel, keep_alive: 0 }), signal: AbortSignal.timeout(4000) }); }
-  catch { /* ignorar */ }
-}
-
-/** Carga el modelo local en VRAM de antemano para que la primera sugerencia sea instantánea. */
-export function warmupOllama(s: Settings): Promise<void> {
-  usedOllama = true; // queda cargado en VRAM: hay que liberarlo al terminar
-  warming = (async () => {
-    try {
-      await fetch(`${s.ollamaUrl}/api/chat`, {
-        method: 'POST',
-        body: JSON.stringify({ model: s.llmModel, messages: [{ role: 'user', content: 'hola' }], stream: false, think: false, keep_alive: '10m', options: { num_predict: 1, num_ctx: SUGGEST_CTX } }),
-      });
-    } catch { /* ignorar */ }
-  })();
-  return warming;
-}
+const modelOf = (s: Settings, p: ProviderInfo) => (s.llmModel || '').trim() || p.model;
 
 // =====================================================================
-// Google Gemini (API)
+// Cabeceras de cada proveedor
 // =====================================================================
-const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+const headers = (p: ProviderInfo, key: string): Record<string, string> => {
+  if (p.kind === 'gemini') return { 'x-goog-api-key': key };
+  if (p.kind === 'anthropic') return { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+  return { authorization: `Bearer ${key}`, ...(p.id === 'openrouter' ? { 'x-title': 'Subtitle Copilot' } : {}) };
+};
+
+// =====================================================================
+// Google Gemini
+// =====================================================================
 // Compatibilidad aprendida en tiempo de ejecución (la API ha cambiado nombres de campos entre versiones de modelo)
-const compat: Record<string, { schemaField: 'responseJsonSchema' | 'responseSchema'; thinking: boolean; search: boolean }> = {};
-let blockedUntil = 0;   // tras un 429 (cuota agotada) no se insiste hasta que pase el tiempo indicado
-let lastSuggest = 0;    // las sugerencias se espacian entre sí (límite por minuto del plan gratuito)
+const geminiCompat: Record<string, { schemaField: 'responseJsonSchema' | 'responseSchema'; thinking: boolean; search: boolean }> = {};
 
 /** Esquema en el formato antiguo (responseSchema, tipos en mayúsculas), por si el modelo no acepta responseJsonSchema. */
 function legacySchema(x: any): any {
@@ -125,25 +54,8 @@ function legacySchema(x: any): any {
   return o;
 }
 
-function geminiError(status: number, body: string): AiError {
-  let msg = '', retry = 0;
-  try {
-    const e = JSON.parse(body).error;
-    msg = e?.message ?? '';
-    const d = (e?.details ?? []).find((x: any) => x.retryDelay);
-    if (d) retry = parseFloat(d.retryDelay) * 1000;
-  } catch { msg = body.slice(0, 200); }
-  if (status === 429) return new AiError(retry ? T('Gemini free-tier limit reached (available again in ~{s} s).', { s: Math.ceil(retry / 1000) }) : T('Gemini free-tier limit reached.'), 429, retry || 60000);
-  if (status === 400 && /api key/i.test(msg)) return new AiError(T('The Gemini API key is not valid. Check it in Settings.'), 400, 0, true);
-  if (status === 403) return new AiError(T('Gemini rejected the request (permission): {msg}', { msg }), 403);
-  if (status === 404) return new AiError(T('The Gemini model does not exist or is not available for your key: {msg}', { msg }), 404);
-  if (status >= 500) return new AiError(T('Gemini is not available right now ({status}).', { status }), status, 5000);
-  return new AiError(`Gemini ${status}: ${msg}`, status);
-}
-
-async function* gemini(s: Settings, key: string, req: GenReq, signal?: AbortSignal): AsyncGenerator<string> {
-  const model = s.geminiModel;
-  const c = (compat[model] ??= { schemaField: 'responseJsonSchema', thinking: true, search: true });
+async function* gemini(p: ProviderInfo, key: string, model: string, req: GenReq, signal?: AbortSignal): AsyncGenerator<string> {
+  const c = (geminiCompat[model] ??= { schemaField: 'responseJsonSchema', thinking: true, search: true });
   const generationConfig: Record<string, unknown> = { maxOutputTokens: req.maxTokens };
   // Las sugerencias necesitan rapidez: razonamiento mínimo. El resumen puede pensar un poco más.
   if (c.thinking) generationConfig.thinkingConfig = { thinkingLevel: req.kind === 'suggest' || req.kind === 'translate' ? 'MINIMAL' : 'LOW' };
@@ -157,69 +69,159 @@ async function* gemini(s: Settings, key: string, req: GenReq, signal?: AbortSign
     generationConfig,
     ...(req.search && c.search ? { tools: [{ googleSearch: {} }] } : {}),
   };
-  if (req.kind === 'suggest') lastSuggest = Date.now();
-  const r = await gfetch(`${GEMINI}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+  const r = await gfetch(`${p.base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
     method: 'POST', signal,
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+    headers: { 'content-type': 'application/json', ...headers(p, key) },
     body: JSON.stringify(body),
   });
   if (!r.ok || !r.body) {
     const t = await r.text().catch(() => '');
     // Ajustes automáticos de compatibilidad con el modelo elegido (un solo reintento por cada uno)
-    if (r.status === 400 && req.jsonSchema && c.schemaField === 'responseJsonSchema' && /response_?json_?schema/i.test(t)) { c.schemaField = 'responseSchema'; yield* gemini(s, key, req, signal); return; }
-    if (r.status === 400 && c.thinking && /thinking/i.test(t)) { c.thinking = false; yield* gemini(s, key, req, signal); return; }
-    if (r.status === 400 && req.search && c.search && /tool|search|grounding/i.test(t)) { c.search = false; yield* gemini(s, key, req, signal); return; }
+    if (r.status === 400 && req.jsonSchema && c.schemaField === 'responseJsonSchema' && /response_?json_?schema/i.test(t)) { c.schemaField = 'responseSchema'; yield* gemini(p, key, model, req, signal); return; }
+    if (r.status === 400 && c.thinking && /thinking/i.test(t)) { c.thinking = false; yield* gemini(p, key, model, req, signal); return; }
+    if (r.status === 400 && req.search && c.search && /tool|search|grounding/i.test(t)) { c.search = false; yield* gemini(p, key, model, req, signal); return; }
     // La búsqueda en Google tiene cuota propia (en el plan gratuito suele ser 0): sin ella se sigue igual, y no se
     // vuelve a intentar en 30 min para no gastar peticiones.
     if (r.status === 429 && req.search && c.search) {
       c.search = false;
       setTimeout(() => { c.search = true; }, 30 * 60000);
-      yield* gemini(s, key, req, signal);
+      yield* gemini(p, key, model, req, signal);
       return;
     }
-    throw geminiError(r.status, t);
+    throw apiError(p, r.status, t, r.headers.get('retry-after'), [key]);
   }
-  recordGemini();
+  recordRequest();
   let tokens = 0;
-  // Respuesta en streaming (Server-Sent Events): líneas "data: {json}"
-  const dec = new TextDecoder();
-  let buf = '';
-  for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
-    buf += dec.decode(chunk, { stream: true });
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (!line.startsWith('data:')) continue;
-      const j = JSON.parse(line.slice(5));
-      if (j.promptFeedback?.blockReason) throw new AiError(T('Gemini blocked the request ({reason}).', { reason: j.promptFeedback.blockReason }), 400);
-      if (j.usageMetadata?.totalTokenCount) tokens = j.usageMetadata.totalTokenCount; // acumulado: vale el último
-      const parts: { text?: string; thought?: boolean }[] = j.candidates?.[0]?.content?.parts ?? [];
-      const text = parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('');
-      if (text) yield text;
-    }
+  for await (const j of sseJson(r.body as unknown as AsyncIterable<Uint8Array>)) {
+    if (j.promptFeedback?.blockReason) throw new AiError(T('{name} blocked the request ({reason}).', { name: p.name, reason: j.promptFeedback.blockReason }), 400);
+    if (j.usageMetadata?.totalTokenCount) tokens = j.usageMetadata.totalTokenCount; // acumulado: vale el último
+    const parts: { text?: string; thought?: boolean }[] = j.candidates?.[0]?.content?.parts ?? [];
+    const text = parts.filter((x) => !x.thought && x.text).map((x) => x.text).join('');
+    if (text) yield text;
   }
   addTokens(tokens);
 }
 
-/** Comprueba la clave y el modelo de Gemini sin gastar cuota de generación (consulta la ficha del modelo). */
-export async function checkGemini(s: Settings): Promise<{ ok: boolean; detail: string }> {
-  const key = getGeminiKey();
-  if (!key) return { ok: false, detail: T('API key missing') };
-  try {
-    const r = await gfetch(`${GEMINI}/models/${encodeURIComponent(s.geminiModel)}`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(5000) });
-    if (r.ok) return { ok: true, detail: '' };
-    const e = geminiError(r.status, await r.text().catch(() => ''));
-    return { ok: false, detail: r.status === 404 ? T('Model not available') : r.status === 400 || r.status === 403 ? T('Invalid key') : e.message };
-  } catch { return { ok: false, detail: T('No connection') }; }
+// =====================================================================
+// Anthropic Claude (API Messages)
+// =====================================================================
+const claudeCompat: Record<string, ClaudeCompat> = {};
+
+async function* claude(p: ProviderInfo, key: string, model: string, req: GenReq, signal?: AbortSignal): AsyncGenerator<string> {
+  const c = (claudeCompat[model] ??= { tune: true });
+  for (let attempt = 0; ; attempt++) {
+    const r = await gfetch(`${p.base}/messages`, {
+      method: 'POST', signal,
+      headers: { 'content-type': 'application/json', ...headers(p, key) },
+      body: JSON.stringify(claudeBody(model, req, c)),
+    });
+    if (r.ok && r.body) {
+      recordRequest();
+      let tokens = 0;
+      for await (const j of sseJson(r.body as unknown as AsyncIterable<Uint8Array>)) {
+        if (j.type === 'message_start') tokens = (j.message?.usage?.input_tokens ?? 0) + (j.message?.usage?.output_tokens ?? 0);
+        else if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta' && j.delta.text) yield j.delta.text as string;
+        else if (j.type === 'message_delta') {
+          if (j.usage?.output_tokens) tokens += j.usage.output_tokens;
+          if (j.delta?.stop_reason === 'refusal') throw new AiError(T('{name} declined this request.', { name: p.name }), 400);
+        } else if (j.type === 'error') {
+          const kind = String(j.error?.type ?? '');
+          throw kind === 'overloaded_error' ? new AiError(T('{name} is not available right now ({status}).', { name: p.name, status: 529 }), 529, 5000)
+            : kind === 'rate_limit_error' ? new AiError(T('{name}: rate limit or quota reached.', { name: p.name }), 429, 60000)
+            : new AiError(scrub(`${p.name}: ${String(j.error?.message ?? kind)}`, [key]), 500);
+        }
+      }
+      addTokens(tokens);
+      return;
+    }
+    const t = await r.text().catch(() => '');
+    if (attempt < 2 && fixClaudeCompat(c, r.status, t)) continue;
+    throw apiError(p, r.status, t, r.headers.get('retry-after'), [key]);
+  }
 }
 
-/** Abre (o mantiene viva) la conexión con Google sin gastar cuota de generación: así la primera sugerencia de la
- *  reunión no paga la conexión. Se llama al empezar y cada ~50 s durante la reunión. */
-export async function warmGemini(s: Settings) {
-  const key = getGeminiKey();
-  if (!key || s.llmProvider !== 'gemini') return;
-  try { await (await gfetch(`${GEMINI}/models/${encodeURIComponent(s.geminiModel)}`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(5000) })).arrayBuffer(); }
+// =====================================================================
+// OpenAI y compatibles (chat/completions)
+// =====================================================================
+const openaiCompat: Record<string, OaCompat> = {};
+
+async function* openai(p: ProviderInfo, key: string, model: string, req: GenReq, signal?: AbortSignal): AsyncGenerator<string> {
+  const c = (openaiCompat[`${p.id}:${model}`] ??= newOaCompat(p));
+  for (let attempt = 0; ; attempt++) {
+    const r = await gfetch(`${p.base}/chat/completions`, {
+      method: 'POST', signal,
+      headers: { 'content-type': 'application/json', ...headers(p, key) },
+      body: JSON.stringify(openaiBody(p, model, req, c)),
+    });
+    if (r.ok && r.body) {
+      recordRequest();
+      const think = new ThinkStripper();
+      let tokens = 0;
+      for await (const j of sseJson(r.body as unknown as AsyncIterable<Uint8Array>)) {
+        if (j.error) throw new AiError(scrub(`${p.name}: ${String(j.error?.message ?? j.error)}`, [key]), Number(j.error?.code) || 500);
+        if (j.usage?.total_tokens) tokens = j.usage.total_tokens;
+        const ch = j.choices?.[0];
+        const text = typeof ch?.delta?.content === 'string' ? ch.delta.content : '';
+        const out = text ? think.push(text) : '';
+        if (out) yield out;
+        if (ch?.finish_reason === 'content_filter') throw new AiError(T('{name} blocked the request ({reason}).', { name: p.name, reason: 'content_filter' }), 400);
+      }
+      const rest = think.flush();
+      if (rest) yield rest;
+      addTokens(tokens);
+      return;
+    }
+    const t = await r.text().catch(() => '');
+    if (attempt < 4 && fixOaCompat(c, r.status, t)) continue;
+    throw apiError(p, r.status, t, r.headers.get('retry-after'), [key]);
+  }
+}
+
+// =====================================================================
+// Comprobar la clave y listar los modelos (no gastan cuota de generación)
+// =====================================================================
+export interface Probe { ok: boolean; detail: string; models: string[] }
+
+/** Pregunta al proveedor qué modelos ofrece tu cuenta: sirve a la vez para comprobar que la clave vale. */
+export async function probeProvider(p: ProviderInfo, key: string): Promise<Probe> {
+  if (!key) return { ok: false, detail: T('API key missing'), models: [] };
+  const path = p.kind === 'gemini' ? '/models?pageSize=1000' : p.kind === 'anthropic' ? '/models?limit=1000' : p.check ?? '/models';
+  try {
+    const r = await gfetch(`${p.base}${path}`, { headers: headers(p, key), signal: AbortSignal.timeout(8000) });
+    const text = await r.text().catch(() => '');
+    if (!r.ok) {
+      const bad = r.status === 400 || r.status === 401 || r.status === 403;
+      return { ok: false, detail: bad ? T('Invalid key') : apiError(p, r.status, text, null, [key]).message, models: [] };
+    }
+    let j: any = {};
+    try { j = JSON.parse(text); } catch { /* la respuesta no es JSON: la clave vale, pero no hay lista */ }
+    const rows: any[] = Array.isArray(j) ? j : Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : [];
+    const ids = rows
+      .filter((m) => p.kind !== 'gemini' || !Array.isArray(m?.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m?.id ?? m?.name ?? '').replace(/^models\//, ''))
+      .filter(Boolean);
+    return { ok: true, detail: '', models: [...new Set(ids)].sort().slice(0, 600) };
+  } catch { return { ok: false, detail: T('No connection'), models: [] }; }
+}
+
+/** Comprueba la clave guardada del proveedor y, si el modelo no está en la lista de tu cuenta, lo dice. */
+export async function checkProvider(s: Settings): Promise<{ ok: boolean; detail: string }> {
+  const p = providerInfo(s.llmProvider);
+  const r = await probeProvider(p, getApiKey(p.id));
+  if (!r.ok) return { ok: false, detail: r.detail };
+  const model = modelOf(s, p);
+  if (r.models.length && !r.models.includes(model)) return { ok: false, detail: T('Model not available') };
+  return { ok: true, detail: '' };
+}
+
+/** Mantiene viva la conexión con el proveedor sin gastar cuota: así la primera sugerencia de la reunión no paga la
+ *  conexión. Se llama al empezar y cada ~50 s durante la reunión. */
+export async function warmProvider(s: Settings) {
+  const p = providerInfo(s.llmProvider);
+  const key = getApiKey(p.id);
+  if (!key) return;
+  const path = p.kind === 'gemini' ? `/models/${encodeURIComponent(modelOf(s, p))}` : p.kind === 'anthropic' ? '/models?limit=1' : p.check ?? '/models';
+  try { await (await gfetch(`${p.base}${path}`, { headers: headers(p, key), signal: AbortSignal.timeout(5000) })).arrayBuffer(); }
   catch { /* sin conexión: ya se avisará al pedir sugerencias */ }
 }
 
@@ -233,10 +235,7 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej)
 
 /** Ejecuta un proveedor con límite de tiempo: una conexión que se queda colgada no puede dejar "Pensando…" para siempre.
  *  El límite se cuenta hasta el PRIMER texto (si ya está escribiendo, se le deja terminar hasta 3× ese tiempo). */
-async function* withTimeout(
-  fn: (s: Settings, req: GenReq, signal?: AbortSignal) => AsyncGenerator<string>,
-  s: Settings, req: GenReq, signal: AbortSignal | undefined, ms: number, who: string,
-): AsyncGenerator<string> {
+async function* withTimeout(fn: (signal: AbortSignal) => AsyncGenerator<string>, signal: AbortSignal | undefined, ms: number, who: string): AsyncGenerator<string> {
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   signal?.addEventListener('abort', onAbort, { once: true });
@@ -244,7 +243,7 @@ async function* withTimeout(
   let timer = setTimeout(() => { timedOut = true; ctl.abort(); }, ms);
   try {
     let first = true;
-    for await (const t of fn(s, req, ctl.signal)) {
+    for await (const t of fn(ctl.signal)) {
       if (first) { first = false; clearTimeout(timer); timer = setTimeout(() => { timedOut = true; ctl.abort(); }, ms * 3); }
       yield t;
     }
@@ -257,52 +256,46 @@ async function* withTimeout(
   }
 }
 
-/** Genera texto en streaming con el proveedor configurado. Si Gemini falla antes de responder (sin clave, cuota agotada,
- *  sin internet…) y el respaldo está activado, usa la IA local de forma transparente. */
-export async function* generate(s: Settings, req: GenReq, signal?: AbortSignal): AsyncGenerator<string> {
-  if (s.llmProvider !== 'gemini') { yield* withTimeout(ollama, s, req, signal, req.kind === 'summary' ? 180000 : 30000, T('The local AI')); return; }
+const LIMIT = { summary: 60000, ask: 30000, brief: 25000, suggest: 8000, translate: 8000 } as const;
 
-  const fallback = async (why: string) => {
-    if (req.fallback === false || !s.localFallback || !(await ollamaHasModel(s))) return false;
-    notice(T('{why} Using the local AI in the meantime.', { why }));
-    return true;
-  };
-  const local = () => withTimeout(ollama, s, req, signal, req.kind === 'summary' || req.kind === 'ask' ? 180000 : 30000, T('The local AI'));
-  const LIMIT = { summary: 60000, ask: 30000, brief: 25000, suggest: 8000, translate: 8000 } as const;
-  // Privacidad: a Google se envía el texto con los datos sensibles sustituidos por marcadores; aquí se restauran
+/** Genera texto en streaming con el proveedor y el modelo de los ajustes. */
+export async function* generate(s: Settings, req: GenReq, signal?: AbortSignal): AsyncGenerator<string> {
+  const p = providerInfo(s.llmProvider);
+  const key = getApiKey(p.id);
+  if (!key) throw new AiError(T('{name} API key missing. Add it in Settings or in the .env file.', { name: p.name }));
+  const wait = (blockedUntil.get(p.id) ?? 0) - Date.now();
+  if (wait > 0) throw new AiError(T('{name}: rate limit or quota reached. Available again in ~{s} s.', { name: p.name, s: Math.ceil(wait / 1000) }), 429);
+  // Plan gratuito: separa un poco las peticiones de sugerencias para no agotar el límite por minuto
+  if (req.kind === 'suggest') { const gap = 1500 - (Date.now() - lastSuggest); if (gap > 0) await sleep(gap, signal); lastSuggest = Date.now(); }
+
+  // Privacidad: al proveedor se envía el texto con los datos sensibles sustituidos por marcadores; aquí se restauran
   const red = redactor;
   const sent: GenReq = red ? { ...req, system: red.redact(req.system), messages: req.messages.map((m) => ({ ...m, content: red.redact(m.content) })) } : req;
-  async function* remote(key: string): AsyncGenerator<string> {
+  const model = modelOf(s, p);
+  const run = p.kind === 'gemini' ? gemini : p.kind === 'anthropic' ? claude : openai;
+  // Los que no tienen «salida estructurada» propia a veces envuelven el JSON en ```json … ```: se deja solo el objeto
+  const onlyJson = sent.jsonSchema && (sent.jsonSchema as { type?: string }).type === 'object' && p.kind !== 'gemini' ? new JsonOnly() : null;
+
+  async function* remote(): AsyncGenerator<string> {
     const back = red?.streamRestorer();
-    for await (const t of withTimeout((ss, rr, sg) => gemini(ss, key, rr, sg), s, sent, signal, LIMIT[req.kind], 'Gemini')) {
+    for await (const t0 of withTimeout((sg) => run(p, key, model, sent, sg), signal, LIMIT[req.kind], p.name)) {
+      const t = onlyJson ? onlyJson.push(t0) : t0;
       const out = back ? back.push(t) : t;
       if (out) yield out;
     }
+    const raw = onlyJson?.flush() ?? '';
+    const tail = back ? back.push(raw) : raw;
+    if (tail) yield tail;
     const rest = back?.flush();
     if (rest) yield rest;
   }
 
-  const key = getGeminiKey();
-  if (!key) {
-    if (await fallback(T('Gemini API key missing (Settings or .env file).'))) { yield* local(); return; }
-    throw new AiError(T('Gemini API key missing. Add it in Settings or in the .env file.'));
-  }
-  if (Date.now() < blockedUntil) {
-    if (await fallback(T('Gemini free-tier limit reached (back in ~{s} s).', { s: Math.ceil((blockedUntil - Date.now()) / 1000) }))) { yield* local(); return; }
-    throw new AiError(T('Gemini free-tier limit reached. Available again in ~{s} s.', { s: Math.ceil((blockedUntil - Date.now()) / 1000) }), 429);
-  }
-  // Plan gratuito: separa un poco las peticiones de sugerencias para no agotar el límite por minuto
-  if (req.kind === 'suggest') { const wait = 1500 - (Date.now() - lastSuggest); if (wait > 0) await sleep(wait, signal); }
-
-  let produced = false;
   try {
-    for await (const t of remote(key)) { produced = true; yield t; }
+    yield* remote();
   } catch (e) {
     if (signal?.aborted || (e as Error).name === 'AbortError') throw e;
-    const err = e instanceof AiError ? e : new AiError(T('Could not connect to Gemini (no internet?).'), 0, 5000);
-    if (err.status === 429 && !req.search) blockedUntil = Date.now() + err.retryAfterMs;
-    // Solo se pasa a la IA local si Gemini no llegó a escribir nada (si no, se duplicaría el texto)
-    if (!produced && err.fallbackOk && req.fallback !== false && (await fallback(err.message))) { yield* local(); return; }
+    const err = e instanceof AiError ? e : new AiError(T('Could not connect to {name} (no internet?).', { name: p.name }), 0, 5000);
+    if (err.status === 429 && !req.search) blockedUntil.set(p.id, Date.now() + err.retryAfterMs);
     throw err;
   }
 }

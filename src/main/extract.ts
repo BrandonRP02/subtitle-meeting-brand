@@ -1,10 +1,11 @@
-// Lectura de archivos para la biblioteca: texto plano, Markdown y Word (.docx). Sin dependencias: un .docx es un ZIP con XML.
+// Lectura de archivos para la biblioteca: texto plano, Markdown, Word (.docx) y PDF. Sin dependencias: un .docx es un ZIP con XML y el PDF se lee en pdf.ts.
 import { inflateRawSync } from 'node:zlib';
 import { cleanText } from './docs';
+import { pdfText } from './pdf';
 import { T } from '../i18n';
 
 export const MAX_CHARS = 600_000;           // por documento
-export const IMPORT_EXTS = ['txt', 'md', 'markdown', 'docx', 'csv'];
+export const IMPORT_EXTS = ['txt', 'md', 'markdown', 'docx', 'pdf', 'csv'];
 
 /** Contenido de un archivo dentro de un ZIP (solo entradas almacenadas o comprimidas con deflate, sin ZIP64). */
 export function readZipEntry(buf: Buffer, name: string): Buffer | null {
@@ -52,12 +53,12 @@ export function docxText(buf: Buffer): string {
 /** Texto de un archivo según su extensión. Lanza un error con un mensaje claro si no se puede leer. */
 export function extractText(fileName: string, buf: Buffer): string {
   const ext = fileName.split('.').pop()?.toLowerCase() ?? '';
-  if (ext === 'pdf') throw new Error(T('PDF files are not supported yet: open it, copy the text and paste it here.'));
   let text: string;
   if (ext === 'docx') text = docxText(buf);
+  else if (ext === 'pdf') text = pdfText(buf);
   else if (IMPORT_EXTS.includes(ext) || ext === 'text') {
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); }
-  } else throw new Error(T('Unsupported file type. Use .txt, .md or .docx, or paste the text.'));
+  } else throw new Error(T('Unsupported file type. Use .txt, .md, .docx or .pdf, or paste the text.'));
   text = cleanText(text);
   if (!text) throw new Error(T('The file has no text.'));
   return text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text;
