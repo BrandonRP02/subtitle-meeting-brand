@@ -75,7 +75,7 @@ It also includes four tabs for **interviews, studying, teaching and meeting skil
 - The Live screen shows your next meeting and uses it as the topic with one click; a notification a few minutes before reminds you of what was left pending on that topic.
 
 ### Interview, Study, Teach and Coach (no AI)
-Four tabs that work **offline**, with a hand-written question bank, fixed rules and your own documents:
+Four tabs that work **offline**, with a hand-written question bank, fixed rules and your own documents. Each tab is a single screen with everything connected (no inner tabs):
 - **Interview:** 46 bilingual questions from **basic to advanced** (about you, behavioral/STAR, situational, problem solving, closing, work meetings), each with what the interviewer looks for and the structure of a strong answer. A **checklist scores your written answer** (STAR cues, figures, key ideas, filler words, length) and spaced repetition brings back the questions you find hard. Add your **CV** and a **job posting** (`.pdf`, `.docx`, `.txt`, `.md`, pasted or dragged in) to get questions generated from them and to see **which skills the posting asks for that your CV does not mention**.
 - **Study:** turn your notes and assignments into **flashcards**, **quizzes**, **search in your notes** and an **assignment breakdown** that points you to the right part of your own material.
 - **Teach:** pick a topic from your notes and the length of the class and get a **lesson plan**: objectives, a minute-by-minute timeline, vocabulary, questions with answers, an exit ticket and tasks to follow up. Exports to Markdown and lets you rehearse the explanation.

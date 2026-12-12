@@ -69,6 +69,7 @@ const protectWanted = () => mini && settings.hideOverlayFromCapture;
 type Backdrop = { url: string; dx: number; dy: number; dw: number; dh: number };
 let lastBackdrop: Backdrop | null = null;
 let capturing = false;
+let lastCaptureAt = 0;
 
 /** Con un juego o una app a pantalla completa no se captura el escritorio (competiría con ella por la GPU). */
 const fullscreenPause = () => settings.pauseOnFullscreen && !!fullscreen?.active;
@@ -76,20 +77,21 @@ const fullscreenPause = () => settings.pauseOnFullscreen && !!fullscreen?.active
 async function captureBackdrop() {
   if (!win || win.isDestroyed() || capturing || settings.lowPower || fullscreenPause() || win.isMinimized() || !win.isVisible()) return;
   capturing = true;
+  lastCaptureAt = Date.now();
   try {
     const disp = screen.getDisplayMatching(win.getBounds());
     win.setContentProtection(true);                       // la ventana deja de aparecer en la captura (no en pantalla)
     await new Promise((r) => setTimeout(r, 45));
     let srcs: Electron.DesktopCapturerSource[] = [];
     try {
-      srcs = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(disp.size.width / 2), height: Math.round(disp.size.height / 2) } });
+      srcs = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(disp.size.width / 3), height: Math.round(disp.size.height / 3) } });
     } finally {
       if (win && !win.isDestroyed()) win.setContentProtection(protectWanted());
     }
     const src = srcs.find((s) => s.display_id === String(disp.id)) ?? srcs[0];
     if (!src || src.thumbnail.isEmpty()) return;
     lastBackdrop = {
-      url: 'data:image/jpeg;base64,' + src.thumbnail.toJPEG(72).toString('base64'),
+      url: 'data:image/jpeg;base64,' + src.thumbnail.toJPEG(66).toString('base64'),
       dx: disp.bounds.x, dy: disp.bounds.y, dw: disp.size.width, dh: disp.size.height,
     };
     win?.webContents.send('backdrop', lastBackdrop);
@@ -116,7 +118,7 @@ function createWindows() {
   win.on('moved', () => void captureBackdrop());
   win.on('restore', () => void captureBackdrop());
   win.on('resized', () => void captureBackdrop());
-  win.on('focus', () => void captureBackdrop());
+  win.on('focus', () => { if (Date.now() - lastCaptureAt > 15000) void captureBackdrop(); });   // volver a la ventana no recaptura el escritorio cada vez
   setInterval(() => void captureBackdrop(), 40000); // refresco lento por si cambia lo que hay detrás (cada captura cuesta CPU)
 }
 

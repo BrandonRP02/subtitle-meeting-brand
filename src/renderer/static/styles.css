@@ -28,7 +28,7 @@ body:not(.has-backdrop) .app::before { background: linear-gradient(150deg, rgba(
   background: var(--rim); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
 
 /* Manchas de color que dan vida al cristal */
-.orb { position: absolute; border-radius: 50%; filter: blur(70px); pointer-events: none; z-index: 1; }
+.orb { position: fixed; will-change: transform; border-radius: 50%; filter: blur(70px); pointer-events: none; z-index: 1; }
 .o1 { width: 460px; height: 460px; background: radial-gradient(circle, #06b6d4, transparent 70%); top: -170px; right: -90px; opacity: .38; }
 .o2 { width: 500px; height: 500px; background: radial-gradient(circle, #2563eb, transparent 70%); bottom: -230px; left: 40px; opacity: .3; }
 .o3 { width: 300px; height: 300px; background: radial-gradient(circle, #14b8a6, transparent 70%); top: 38%; left: 46%; opacity: .18; }
@@ -293,12 +293,6 @@ body.mini .line .tr { font-size: 11px; }
 .hint-box.steps li { margin: 3px 0; }
 
 /* ---------- Entrevista y Estudio (v0.4) ---------- */
-.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(4,10,24,.35); border: 1px solid rgba(255,255,255,.18); }
-.seg button { font: inherit; font-size: 13px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 999px; padding: 6px 14px; cursor: pointer; transition: .15s; }
-.seg button:hover { color: var(--text); }
-.seg button.on { color: #fff; background: linear-gradient(135deg, rgba(34,211,238,.45), rgba(59,130,246,.35)); border-color: rgba(165,243,252,.6); box-shadow: inset 0 1px 0 rgba(255,255,255,.5); }
-.pane { display: none; flex: 1; min-height: 0; flex-direction: column; } .pane.on { display: flex; }
-.pane > .card { flex: 1; }
 .pick { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .pick select { padding: 6px 12px; border-radius: 999px; font-size: 13px; max-width: 200px; }
 .stack { display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-weight: 500; }
@@ -386,3 +380,156 @@ mark { background: rgba(250,204,21,.3); color: inherit; border-radius: 4px; padd
 .box ul { margin: 4px 0 0; padding-left: 20px; }
 .box li { margin: 3px 0; }
 .item-card ul { margin: 4px 0 4px; padding-left: 20px; font-size: 13.5px; line-height: 1.5; }
+
+/* Entrevista, Estudio, Enseñar y Reuniones: cada pestaña es una sola pantalla con dos columnas que se desplazan por separado */
+.workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 16px; }
+.workspace > .col { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 16px; padding: 0 4px 2px 0; }
+.workspace > .col > .card { flex: none; overflow: visible; max-width: none; }
+.workspace .form > .card-head { margin-bottom: 0; }
+.toolbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; margin-bottom: 12px; }
+.toolbar label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-weight: 500; font-size: 13px; }
+.stage { display: flex; flex-direction: column; margin-top: 14px; min-width: 0; }
+.stage:empty { display: none; }
+.stage .empty { margin: 14px auto; max-width: 380px; }
+.workspace .form > .stage { margin-top: 0; }
+.workspace .card > .hint-box { margin-bottom: 12px; }
+.doclist { border-top: 1px solid rgba(255,255,255,.14); padding-top: 4px; min-width: 0; }
+.doclist:empty { display: none; }
+@media (max-width: 980px) { .workspace { grid-template-columns: minmax(250px, 300px) 1fr; } }
+@media (max-width: 760px) { .workspace { grid-template-columns: 1fr; overflow-y: auto; } .workspace > .col { overflow: visible; } }
+.toolbar.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workspace .form details.tip { margin: 0; }
+@media (max-width: 760px) { .toolbar.two { grid-template-columns: 1fr; } }
+.workspace .grid2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.workspace input, .workspace select, .workspace textarea { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.workspace .grid2 { align-items: start; }
+
+/* ---------- Entrevista, Estudio, Enseñar y Reuniones: más grandes, más aire y títulos que se entienden de un vistazo ---------- */
+.prep { gap: 22px; }
+.prep .hero h1 { font-size: 31px; letter-spacing: -.4px; }
+.prep .hero p { font-size: 15.5px; line-height: 1.55; max-width: 780px; margin-top: 4px; }
+.prep .pick { font-size: 15px; }
+.prep .pick select { font-size: 15px; padding: 9px 16px; max-width: 240px; }
+.prep .workspace { grid-template-columns: minmax(340px, 40%) minmax(0, 1fr); gap: 22px; font-size: 15px; }
+.prep .workspace > .col { gap: 22px; padding-right: 8px; }
+.prep .workspace > .col::-webkit-scrollbar { width: 10px; }
+.prep .workspace .card { padding: 26px; border-radius: 32px; }
+.prep .workspace .form { gap: 18px; }
+
+/* Cabecera de cada tarjeta: icono, título grande y una frase que dice para qué sirve */
+.card-head.step { justify-content: flex-start; align-items: center; gap: 16px; margin-bottom: 20px; }
+.card-head.step .ico { flex: none; width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(135deg, rgba(34,211,238,.42), rgba(59,130,246,.3)); border: 1px solid rgba(165,243,252,.55); box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 8px 20px -10px rgba(34,211,238,.9); }
+.card-head.step .ico svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.card-head.step h2 { margin: 0; font-size: 21px; line-height: 1.25; text-transform: none; letter-spacing: -.2px; color: #fff; font-weight: 650; }
+.card-head.step p { margin: 3px 0 0; font-size: 14.5px; line-height: 1.4; color: var(--muted); }
+.workspace .form > .card-head.step { margin-bottom: 2px; }
+
+/* Formularios: letras y campos más grandes, botones principales a todo el ancho */
+.prep .workspace label, .prep .toolbar label { font-size: 15px; font-weight: 600; color: #dcebf7; gap: 8px; }
+.prep .workspace label small { font-size: 13px; font-weight: 400; }
+.prep input, .prep select, .prep textarea { font-size: 15.5px; padding: 13px 16px; border-radius: 16px; }
+.prep textarea { line-height: 1.55; }
+.prep .cta.small { font-size: 16px; padding: 14px 30px; }
+.prep .form > .cta.small { align-self: stretch; justify-content: center; }
+.prep .key-row { gap: 10px; }
+.prep .key-row .cta { flex: 2; justify-content: center; }
+.prep .key-row .ghost { flex: 1; text-align: center; }
+.prep button.ghost { font-size: 15px; padding: 11px 20px; }
+.prep .key-state { font-size: 14px; }
+.prep .toolbar { gap: 14px 16px; margin-bottom: 16px; }
+.prep .row { gap: 10px; margin-top: 16px; }
+.prep .hint-box { font-size: 14.5px; line-height: 1.6; padding: 13px 16px; border-radius: 16px; }
+.prep details.tip { font-size: 14.5px; padding: 12px 16px; border-radius: 16px; }
+.prep details.tip summary { font-size: 14.5px; font-weight: 600; }
+.prep details.tip p { font-size: 14.5px; line-height: 1.6; }
+.prep .stage { margin-top: 18px; }
+.prep .stage .empty { max-width: 440px; margin: 22px auto; }
+.prep .stage .empty svg { width: 58px; height: 58px; }
+.prep .stage .empty p { font-size: 15.5px; line-height: 1.55; }
+
+/* Contenido: lo que se lee y se pulsa más grande */
+.prep .qtext { font-size: 22px; line-height: 1.4; margin: 6px 0 18px; }
+.prep .qhead { gap: 10px; margin-bottom: 14px; }
+.prep .qtime { font-size: 14.5px; }
+.prep .chip { font-size: 12.5px; padding: 4px 13px; }
+.prep .fc-front { font-size: 23px; }
+.prep .fc-back { font-size: 17px; }
+.prep .opt { font-size: 16px; padding: 14px 18px; }
+.prep .box { font-size: 15px; line-height: 1.6; padding: 14px 18px; margin: 14px 0; border-radius: 18px; }
+.prep .box h4 { font-size: 12.5px; margin-bottom: 6px; }
+.prep ul.checks li { font-size: 15px; }
+.prep .tag { font-size: 13.5px; padding: 3px 12px; }
+.prep .tile { padding: 14px 18px; border-radius: 18px; }
+.prep .tile b { font-size: 28px; }
+.prep .tile span { font-size: 13.5px; }
+.prep .doc-row { padding: 12px 6px; font-size: 15px; }
+.prep .doc-row small { font-size: 13px; }
+.prep .doc-row button { font-size: 13.5px; padding: 6px 14px; }
+.prep .card h3.sec { font-size: 16px; margin: 20px 0 8px; }
+.prep .item-card { padding: 16px 20px; border-radius: 22px; }
+.prep .item-card h3 { font-size: 16.5px; }
+.prep .passage { font-size: 14.5px; padding: 12px 16px; }
+.prep .bar-row { grid-template-columns: 190px 1fr 96px; font-size: 14.5px; }
+.prep .score-num { font-size: 46px; }
+.prep .search input { font-size: 15.5px; padding: 12px 18px; }
+.prep .muted.small, .prep .src { font-size: 13.5px; }
+.prep .key-row .ghost { white-space: nowrap; }
+/* Ventana normal o estrecha (el tamaño por defecto de la app): una sola columna a lo ancho, con las tarjetas en el orden en que se usan */
+@media (max-width: 1300px) {
+  .prep .workspace { display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overflow-x: hidden; padding-right: 8px; }
+  .prep .workspace > .col { display: contents; }
+  .prep .workspace .card { flex: none; }
+  .prep .workspace .card.ord1 { order: 1; } .prep .workspace .card.ord2 { order: 2; } .prep .workspace .card.ord3 { order: 3; }
+  .prep .workspace .card.ord4 { order: 4; } .prep .workspace .card.ord5 { order: 5; }
+  .prep .bar-row { grid-template-columns: 150px 1fr 96px; }
+}
+
+/* ---------- Más grande: todo el contenido de estas cuatro pestañas se ve un 14 % más grande ---------- */
+.tab.prep { zoom: 1.14; }
+
+/* ---------- Paso a paso: el camino de cada pestaña, con lo hecho marcado y el siguiente paso resaltado ---------- */
+.prep .workspace { grid-template-rows: auto minmax(0, 1fr); }
+.prep .path { grid-column: 1 / -1; flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
+.path-step { display: flex; align-items: center; gap: 13px; text-align: left; font: inherit; color: var(--text); cursor: pointer; padding: 13px 16px; border-radius: 22px; border: 1px solid rgba(255,255,255,.2); background: linear-gradient(135deg, rgba(255,255,255,.14), rgba(255,255,255,.05)); transition: transform .15s, border-color .15s, background .15s; }
+.path-step:hover { transform: translateY(-2px); border-color: rgba(165,243,252,.8); }
+.path-step .num { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 17px; font-weight: 800; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28); }
+.path-step .txt { min-width: 0; }
+.path-step b { display: block; font-size: 15px; line-height: 1.3; }
+.path-step small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.path-step em { display: block; font-style: normal; font-size: 11.5px; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; color: #67e8f9; margin-bottom: 1px; }
+.path-step.done { border-color: rgba(74,222,128,.55); background: linear-gradient(135deg, rgba(74,222,128,.2), rgba(74,222,128,.05)); }
+.path-step.done .num { background: rgba(74,222,128,.85); border-color: transparent; color: #04200f; }
+.path-step.next { border-color: rgba(103,232,249,.95); background: linear-gradient(135deg, rgba(34,211,238,.34), rgba(59,130,246,.16)); box-shadow: 0 0 0 3px rgba(34,211,238,.22), 0 12px 26px -14px rgba(34,211,238,.9); }
+.path-step.next .num { background: linear-gradient(135deg, #67e8f9, #3b82f6); border-color: transparent; color: #04202b; }
+
+/* ---------- Ayuda para responder, contador de palabras y mensajes de ánimo ---------- */
+.prep details.tip.howto { border-color: rgba(103,232,249,.5); background: rgba(34,211,238,.1); }
+.prep details.tip.howto summary { font-size: 15.5px; }
+.howto-steps { list-style: none; counter-reset: hs; margin: 10px 0 2px; padding: 0; display: grid; gap: 10px; }
+.howto-steps li { counter-increment: hs; display: flex; gap: 12px; align-items: flex-start; font-size: 15px; line-height: 1.5; }
+.howto-steps li::before { content: counter(hs); flex: none; width: 27px; height: 27px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13.5px; color: #04202b; background: linear-gradient(135deg, #a5f3fc, #3b82f6); }
+.howto-steps b { color: #fff; }
+.prep .wc { margin: 7px 3px 0; min-height: 21px; font-size: 14px; color: var(--muted); }
+.prep .wc.good { color: var(--green); }
+.prep .think { margin: 4px 0 16px; font-size: 14.5px; color: #a5f3fc; }
+.verdict { margin: 0 0 14px; padding: 13px 18px; border-radius: 18px; font-size: 16px; font-weight: 650; line-height: 1.45; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); }
+.verdict.good { border-color: rgba(74,222,128,.6); background: rgba(74,222,128,.14); color: #bbf7d0; }
+.verdict.mid { border-color: rgba(251,191,36,.6); background: rgba(251,191,36,.12); color: #fde68a; }
+.verdict.low { border-color: rgba(251,113,133,.6); background: rgba(251,113,133,.12); color: #fecdd3; }
+
+/* «¿Cómo te fue?»: cada botón dice cuándo vuelve */
+.prep .grades { gap: 10px; }
+.prep .grades button { flex: 1 1 110px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 11px 14px; }
+.prep .grades button b { font-size: 15.5px; }
+.prep .grades button small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+
+/* Ventana normal o estrecha: la guía va arriba del todo, antes que las tarjetas */
+@media (max-width: 1300px) { .prep .path { order: 0; } }
+
+/* ---------- Fluidez ---------- */
+/* La sombra del texto desenfocada en cada palabra frena el desplazamiento en pantallas con mucho texto: solo se deja en los títulos */
+.tab.prep { text-shadow: none; animation: fadein .16s ease; }
+.tab.prep h1, .tab.prep h2 { text-shadow: 0 1px 8px rgba(0,0,0,.35); }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+.prep .workspace .card { box-shadow: var(--spec), 0 10px 22px -16px rgba(0,0,0,.5); }
+.prep .workspace, .prep .workspace > .col { overscroll-behavior: contain; }

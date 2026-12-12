@@ -1,5 +1,5 @@
-// Pestañas «Interview» y «Study»: práctica de entrevista, documentos, progreso, tarjetas, cuestionarios, búsqueda en tus
-// apuntes y desglose de tareas. Toda la lógica (preguntas, evaluación, repaso) vive en el proceso principal y no usa IA.
+// Pestañas «Interview», «Study», «Teach» y «Meeting coach»: cada una es UNA sola pantalla (sin pestañas internas) con sus partes
+// conectadas. Toda la lógica (preguntas, evaluación, repaso) vive en el proceso principal y no usa IA.
 import type { AgendaPlan, AssignItem, Card, CoachOverview, CoachStats, CoachTips, Coverage, DocMeta, Feedback, GapReport, InterviewStats, LessonPlan, LessonTopic, Passage, Question, QuizItem } from '../shared';
 import { getLang, T } from '../i18n';
 
@@ -8,6 +8,19 @@ const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const errMsg = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const tags = (items: string[], cls = '') => (items.length ? `<div class="tags">${items.map((x) => `<span class="tag ${cls}">${esc(x)}</span>`).join('')}</div>` : '');
+
+/** Cabecera de una tarjeta: icono, título y una frase que explica para qué sirve. */
+const stepHead = (path: string, title: string, desc: string) => `<div class="card-head step"><span class="ico"><svg viewBox="0 0 24 24"><path d="${path}"/></svg></span><div><h2>${esc(title)}</h2><p>${esc(desc)}</p></div></div>`;
+const progressHead = () => stepHead('M4 20V10M10 20V4M16 20v-7M21 20H3', T('Your progress'), T('See how your scores change as you practice.'));
+
+/** Botón que lleva a la tarjeta donde se añaden los apuntes (en la misma pantalla) y deja el cursor en su texto. */
+const addNotesBtn = () => `<div class="row"><button class="cta small" data-goto-notes type="button">${esc(T('Add your notes'))}</button></div>`;
+function wireAddNotes(box: HTMLElement, cardId: string, textId: string) {
+  box.querySelector<HTMLButtonElement>('[data-goto-notes]')?.addEventListener('click', () => {
+    reveal($(cardId));
+    $(textId).focus({ preventScroll: true });
+  });
+}
 
 const levelName = (l: number) => (l === 1 ? T('Basic') : l === 2 ? T('Intermediate') : T('Advanced'));
 const catName = (c: string) => ({
@@ -30,19 +43,51 @@ function highlight(text: string, stems: string[]): string {
   return out + esc(text.slice(last));
 }
 
-// ---------- Pestañas internas (Práctica · Documentos · Progreso…) ----------
-function segments(segId: string, prefix: string, onShow: (p: string) => void) {
-  const root = $(segId);
-  const show = (p: string) => {
-    root.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
-    root.closest('.tab')!.querySelectorAll<HTMLElement>('.pane').forEach((el) => el.classList.toggle('on', el.id === `${prefix}-${p}`));
-    onShow(p);
-  };
-  root.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => show(b.dataset.p!)));
-  return show;
-}
-const activePane = (segId: string) => $(segId).querySelector<HTMLButtonElement>('button.on')?.dataset.p ?? '';
 const tabActive = (id: string) => $(id).classList.contains('active');
+
+/**
+ * Desplaza SOLO el panel con scroll que contiene el elemento. `scrollIntoView` también movería la ventana y los marcos de la app
+ * (cualquier cosa que sobresalga, aunque sea oculta, se puede desplazar por código) y dejaba la interfaz corrida hacia arriba.
+ */
+function reveal(el: HTMLElement, block: 'start' | 'nearest' = 'start') {
+  let box = el.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight + 1 && /^(auto|scroll)$/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (!box) return;
+  const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const k = box.clientHeight ? b.height / box.clientHeight : 1;           // la pestaña está ampliada con «zoom»: píxeles de pantalla y del panel no coinciden
+  let top: number | null = null;
+  if (block === 'start') top = box.scrollTop + (r.top - b.top) / k - 12;
+  else if (r.top < b.top) top = box.scrollTop - (b.top - r.top) / k - 12;
+  else if (r.bottom > b.bottom) top = box.scrollTop + (r.bottom - b.bottom) / k + 12;
+  if (top !== null) box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+}
+
+// ---------- «Paso a paso»: cada pestaña enseña su camino y marca sola lo que ya hiciste; pulsar un paso lleva a su tarjeta ----------
+interface PathStep { title: string; sub: string; target: string; done: boolean }
+function renderPath(id: string, steps: PathStep[]) {
+  const next = steps.findIndex((s) => !s.done);
+  const box = $(id);
+  box.innerHTML = steps.map((s, i) => `<button type="button" class="path-step${s.done ? ' done' : i === next ? ' next' : ''}" data-target="${s.target}">
+    <span class="num">${s.done ? '✓' : i + 1}</span>
+    <span class="txt">${i === next ? `<em>${esc(T('Next step'))}</em>` : ''}<b>${esc(s.title)}</b><small>${esc(s.sub)}</small></span></button>`).join('');
+  box.querySelectorAll<HTMLButtonElement>('[data-target]').forEach((b) => (b.onclick = () => reveal($(b.dataset.target!))));
+}
+
+// «¿Cómo te fue?»: cada botón dice, con palabras sencillas, cuándo volverás a ver esa pregunta o tarjeta
+const gradeName = (g: number) => (g === 0 ? T('Again') : g === 1 ? T('Hard') : g === 2 ? T('Good') : T('Easy'));
+const gradeWhen = (g: number) => (g === 0 ? T('back in minutes') : g === 1 ? T('back soon') : g === 2 ? T('back in a few days') : T('back much later'));
+const gradeBtns = (suggested: number | undefined, numbered: boolean) => `<div class="grades">${[0, 1, 2, 3].map((g) => `<button class="ghost g${g}${g === suggested ? ' sug' : ''}" data-g="${g}" type="button"><b>${numbered ? `${g + 1} · ` : ''}${esc(gradeName(g))}</b><small>${esc(gradeWhen(g))}</small></button>`).join('')}</div>`;
+
+/** Los pasos de una buena respuesta según el tipo de pregunta (en el nivel básico la ayuda sale abierta y después plegada). */
+function howToAnswer(q: Question): string {
+  const steps = q.star ? [T('Situation: where and when'), T('Task: what you had to achieve'), T('Action: what you did, with «I»'), T('Result: the outcome, with numbers')]
+    : q.cat === 'intro' ? [T('Present: who you are and what you do now'), T('Past: one or two achievements that fit the role'), T('Future: why this job is your next step')]
+    : q.cat === 'situational' || q.cat === 'thinking' ? [T('Clarify: what is the goal and what do you know?'), T('Plan: say your steps in order'), T('Check: how you would know it worked, and the main risk')]
+    : q.cat === 'closing' ? [T('Show interest: ask about the team and its challenges'), T('Ask about the next steps of the process'), T('Thank them and repeat why you fit')]
+    : q.cat === 'meeting' ? [T('Say your main point first'), T('Give one reason or fact'), T('End with the next step: who does what, and by when')]
+    : [];
+  return steps.length ? `<ol class="howto-steps">${steps.map((x) => { const i = x.indexOf(': '); return `<li><span>${i > 0 ? `<b>${esc(x.slice(0, i))}</b>: ${esc(x.slice(i + 2))}` : esc(x)}</span></li>`; }).join('')}</ol>` : '';
+}
 
 // Evita pulsar «Guardar» dos veces mientras llega la respuesta
 async function busy<T2>(btn: HTMLButtonElement, fn: () => Promise<T2>): Promise<T2 | undefined> {
@@ -51,141 +96,208 @@ async function busy<T2>(btn: HTMLButtonElement, fn: () => Promise<T2>): Promise<
 }
 
 // ═══════════════════════════ ENTREVISTA ═══════════════════════════
-let ivQs: Question[] = [];
-let ivI = 0;
-let ivTimer: number | undefined;
-let ivT0 = 0;
-const ivScores: number[] = [];
-const ivMisses = new Map<string, { n: number; msg: string }>();
-let ivLast = { level: 'mix', cat: 'all', lang: 'ui', count: 10 };
+/**
+ * Una práctica de preguntas con su propio estado y sus propios elementos (los ids de dentro llevan el prefijo de su pantalla).
+ * La usan Entrevista y Reuniones › Ensayar, así que cada pestaña es una sola pantalla y no hace falta saltar de una a otra.
+ */
+interface PracticeEls { level: string; cat: string; lang: string; count: string; start: string; stage: string; stats?: string; idleText?: () => string; onGraded?: () => void; onStart?: () => void }
 
-const stage = () => $('iv-stage');
+function makePractice(p: PracticeEls) {
+  let qs: Question[] = [];
+  let at = 0;
+  let timer: number | undefined;
+  let t0 = 0;
+  const scores: number[] = [];
+  const misses = new Map<string, { n: number; msg: string }>();
+  const stage = () => $(p.stage);
+  const sub = (s: string) => `${p.stage}-${s}`;
+  const val = (id: string) => ($(id) as HTMLSelectElement).value;
+  const fail = (e: unknown) => { stage().innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; };
 
-function ivStatsLine(s: InterviewStats) {
-  $('iv-stats').innerHTML = T('To review today: <b>{due}</b> · New: <b>{fresh}</b> · Streak: <b>{streak}</b> days', { due: s.due, fresh: s.fresh, streak: s.streak });
-}
-async function ivRefreshState() {
-  try { ivStatsLine(await api.invoke('prep:iv:state', { lang: ($('iv-lang') as HTMLSelectElement).value })); } catch { /* sin datos todavía */ }
-}
-
-function ivIdle() {
-  clearInterval(ivTimer);
-  stage().innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M3 8h18v11H3zM9 8V5h6v3M3 13h18M11 13h2"/></svg><p>${esc(T('Choose the level and type of question, then press «Start practice».'))}</p></div>`;
-}
-
-async function ivStart() {
-  const sel = (id: string) => ($(id) as HTMLSelectElement).value;
-  ivLast = { level: sel('iv-level'), cat: sel('iv-cat'), lang: sel('iv-lang'), count: Number(sel('iv-count')) };
-  const r: { questions: Question[]; stats: InterviewStats } = await api.invoke('prep:iv:start', ivLast);
-  ivStatsLine(r.stats);
-  ivQs = r.questions; ivI = 0; ivScores.length = 0; ivMisses.clear();
-  if (!ivQs.length) {
-    stage().innerHTML = `<div class="empty"><p>${esc(T('No questions match. Add your CV or a job posting under «My documents», or choose another type.'))}</p></div>`;
-    return;
+  const startTimer = () => {
+    clearInterval(timer);
+    t0 = Date.now();
+    timer = window.setInterval(() => { const el = document.getElementById(sub('time')); if (el) el.textContent = mmss(Math.floor((Date.now() - t0) / 1000)); }, 1000);
+  };
+  const statsLine = (s: InterviewStats) => {
+    if (p.stats) $(p.stats).innerHTML = T('To review today: <b>{due}</b> · New: <b>{fresh}</b> · Streak: <b>{streak}</b> days', { due: s.due, fresh: s.fresh, streak: s.streak });
+  };
+  async function refreshState() {
+    if (!p.stats) return;
+    try { statsLine(await api.invoke('prep:iv:state', { lang: val(p.lang) })); } catch { /* sin datos todavía */ }
   }
-  ivShow();
-}
 
-function ivShow() {
-  const q = ivQs[ivI];
-  clearInterval(ivTimer);
-  ivT0 = Date.now();
-  stage().innerHTML = `
-    <div class="qhead">
-      <span class="chip lv${q.level}">${esc(levelName(q.level))}</span>
-      <span class="chip">${esc(catName(q.cat))}</span>
-      ${q.from ? `<span class="chip hot" title="${esc(q.from)}">📄 ${esc(q.from.length > 28 ? q.from.slice(0, 28) + '…' : q.from)}</span>` : ''}
-      <span class="grow"></span><span class="qtime" id="iv-time">0:00</span>
-      <span class="chip">${ivI + 1} / ${ivQs.length}</span>
-    </div>
-    <div class="qtext">${esc(q.text)}</div>
-    <details class="tip"><summary>${esc(T('What are they looking for?'))}</summary><p>${esc(q.tip)}</p></details>
-    <textarea class="answer" id="iv-ans" spellcheck="true" placeholder="${esc(T('Answer as if you were saying it out loud. Ctrl+Enter to check it.'))}"></textarea>
-    <div class="row">
-      <button class="cta small" id="iv-eval" type="button">${esc(T('Check my answer'))}</button>
-      <button class="ghost" id="iv-reveal" type="button">${esc(T('Show a model structure'))}</button>
-      <span class="grow"></span>
-      <button class="ghost" id="iv-skip" type="button">${esc(T('Skip'))}</button>
-    </div>
-    <div id="iv-fb"></div>`;
-  const tick = () => { const el = document.getElementById('iv-time'); if (el) el.textContent = mmss(Math.floor((Date.now() - ivT0) / 1000)); };
-  ivTimer = window.setInterval(tick, 1000);
-  const ans = $<HTMLTextAreaElement>('iv-ans');
-  ans.focus();
-  ans.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void ivEvaluate(); } });
-  $('iv-eval').onclick = () => void ivEvaluate();
-  $('iv-reveal').onclick = () => ivGrading(q, undefined, undefined);
-  $('iv-skip').onclick = () => ivNext();
-}
-
-async function ivEvaluate() {
-  const q = ivQs[ivI];
-  const ans = $<HTMLTextAreaElement>('iv-ans').value;
-  const btn = $<HTMLButtonElement>('iv-eval');
-  try {
-    const r = await busy(btn, () => api.invoke('prep:iv:evaluate', { id: q.id, answer: ans }) as Promise<{ feedback: Feedback; grade: number }>);
-    if (!r) return;
-    ivGrading(q, r.feedback, r.grade);
-  } catch (e) { $('iv-fb').innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; }
-}
-
-/** Resultado de la evaluación (o solo la estructura modelo) y los botones de «¿cómo te fue?», que fijan cuándo vuelve a salir. */
-function ivGrading(q: Question, fb: Feedback | undefined, suggested: number | undefined) {
-  clearInterval(ivTimer);
-  $<HTMLTextAreaElement>('iv-ans').readOnly = true;
-  $<HTMLButtonElement>('iv-eval').hidden = true;
-  $<HTMLButtonElement>('iv-reveal').hidden = true;
-  $<HTMLButtonElement>('iv-skip').hidden = true;
-  let html = '';
-  if (fb && fb.checks.length > 1) {
-    const cls = fb.score >= 75 ? 'good' : fb.score >= 50 ? 'mid' : 'low';
-    for (const c of fb.checks) if (!c.ok) { const e = ivMisses.get(c.id) ?? { n: 0, msg: c.msg }; ivMisses.set(c.id, { n: e.n + 1, msg: c.msg }); }
-    html += `<div class="score ${cls}"><div class="score-num">${fb.score}<small> / 100</small></div><div class="meter"><i style="width:${fb.score}%"></i></div></div>
-      <ul class="checks">${fb.checks.map((c) => `<li class="${c.ok ? 'ok' : 'bad'}"><span>${esc(c.msg)}</span><span class="pts">${c.points}/${c.max}</span></li>`).join('')}</ul>`;
-    if (fb.misses.length) html += `<div class="box"><h4>${esc(T('Ideas worth adding'))}</h4>${tags(fb.misses, 'bad')}</div>`;
-    if (fb.hits.length) html += `<div class="box"><h4>${esc(T('Ideas you covered'))}</h4>${tags(fb.hits, 'ok')}</div>`;
-    html += `<p class="muted small">${esc(T('This is a checklist of form (structure, figures, key ideas, wording), not a judge of whether your content is good or true. Use it to rehearse.'))}</p>`;
+  function idle() {
+    clearInterval(timer);
+    const text = p.idleText ? p.idleText() : T('Choose the level and type of question, then press «Start practice».');
+    stage().innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M3 8h18v11H3zM9 8V5h6v3M3 13h18M11 13h2"/></svg><p>${esc(text)}</p></div>`;
   }
-  html += `<div class="box good"><h4>${esc(q.src === 'custom' ? T('Your model answer') : T('Structure of a strong answer'))}</h4><p>${esc(q.outline)}</p></div>
-    <div class="box"><h4>${esc(T('How did it go? This decides when you will see this question again'))}</h4>
-      <div class="grades">${[0, 1, 2, 3].map((g) => `<button class="ghost g${g}${g === suggested ? ' sug' : ''}" data-g="${g}" type="button">${esc(g === 0 ? T('Again') : g === 1 ? T('Hard') : g === 2 ? T('Good') : T('Easy'))}</button>`).join('')}</div></div>`;
-  $('iv-fb').innerHTML = html;
-  $('iv-fb').querySelectorAll<HTMLButtonElement>('[data-g]').forEach((b) => (b.onclick = async () => {
-    b.disabled = true;
+
+  async function start() {
+    const r: { questions: Question[]; stats: InterviewStats } = await api.invoke('prep:iv:start', { level: val(p.level), cat: val(p.cat), lang: val(p.lang), count: Number(val(p.count)) });
+    statsLine(r.stats);
+    qs = r.questions; at = 0; scores.length = 0; misses.clear();
+    if (!qs.length) {
+      stage().innerHTML = `<div class="empty"><p>${esc(T('No questions match. Add your CV or a job posting under «My documents», or choose another type.'))}</p></div>`;
+      return;
+    }
+    p.onStart?.();
+    show();
+  }
+
+  function show() {
+    const q = qs[at];
+    clearInterval(timer);
+    const howTo = howToAnswer(q);
+    stage().innerHTML = `
+      <div class="qhead">
+        <span class="chip lv${q.level}">${esc(levelName(q.level))}</span>
+        <span class="chip">${esc(catName(q.cat))}</span>
+        ${q.from ? `<span class="chip hot" title="${esc(q.from)}">📄 ${esc(q.from.length > 28 ? q.from.slice(0, 28) + '…' : q.from)}</span>` : ''}
+        <span class="grow"></span><span class="qtime" id="${sub('time')}">0:00</span>
+        <span class="chip">${at + 1} / ${qs.length}</span>
+      </div>
+      <div class="qtext">${esc(q.text)}</div>
+      ${howTo ? `<details class="tip howto"${q.level <= 2 ? ' open' : ''}><summary>${esc(T('How to answer'))}</summary>${howTo}</details>` : ''}
+      <details class="tip"><summary>${esc(T('What are they looking for?'))}</summary><p>${esc(q.tip)}</p></details>
+      <textarea class="answer" id="${sub('ans')}" spellcheck="true" placeholder="${esc(T('Answer as if you were saying it out loud. Ctrl+Enter to check it.'))}"></textarea>
+      <p class="wc" id="${sub('wc')}"></p>
+      <div class="row">
+        <button class="cta small" id="${sub('eval')}" type="button">${esc(T('Check my answer'))}</button>
+        <button class="ghost" id="${sub('reveal')}" type="button">${esc(T('Show a model structure'))}</button>
+        <span class="grow"></span>
+        <button class="ghost" id="${sub('skip')}" type="button">${esc(T('Skip'))}</button>
+      </div>
+      <div id="${sub('fb')}"></div>`;
+    startTimer();
+    const ans = $<HTMLTextAreaElement>(sub('ans'));
+    ans.focus({ preventScroll: true });
+    reveal(ans, 'nearest');
+    // Contador de palabras en vivo: dice si la respuesta es corta, buena o larga mientras escribes
+    const wc = $(sub('wc'));
+    ans.addEventListener('input', () => {
+      const n = (ans.value.match(/[\p{L}\p{N}']+/gu) ?? []).length;
+      wc.className = 'wc' + (n >= 40 && n <= 180 ? ' good' : '');
+      wc.textContent = n ? `${T('{n} words', { n })} · ${n < 40 ? T('A bit short: add an example and its result.') : n <= 180 ? T('Good length.') : T('Long: try to be more concise.')}` : '';
+    });
+    ans.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void evaluate(); } });
+    $(sub('eval')).onclick = () => void evaluate();
+    $(sub('reveal')).onclick = () => grading(q, undefined, undefined);
+    $(sub('skip')).onclick = () => next();
+  }
+
+  async function evaluate() {
+    const q = qs[at];
+    const ans = $<HTMLTextAreaElement>(sub('ans')).value;
+    const btn = $<HTMLButtonElement>(sub('eval'));
     try {
-      const stats: InterviewStats = await api.invoke('prep:iv:grade', { id: q.id, grade: Number(b.dataset.g), ...(fb && fb.checks.length > 1 ? { score: fb.score } : {}) });
-      if (fb && fb.checks.length > 1) ivScores.push(fb.score);
-      ivStatsLine(stats);
-      ivNext();
-    } catch (e) { b.disabled = false; $('iv-fb').insertAdjacentHTML('afterbegin', `<p class="error">${esc(errMsg(e))}</p>`); }
-  }));
-  $('iv-fb').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const r = await busy(btn, () => api.invoke('prep:iv:evaluate', { id: q.id, answer: ans }) as Promise<{ feedback: Feedback; grade: number }>);
+      if (!r) return;
+      grading(q, r.feedback, r.grade);
+    } catch (e) { $(sub('fb')).innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; }
+  }
+
+  /** Resultado de la evaluación (o solo la estructura modelo) y los botones de «¿cómo te fue?», que fijan cuándo vuelve a salir. */
+  function grading(q: Question, fb: Feedback | undefined, suggested: number | undefined) {
+    clearInterval(timer);
+    $<HTMLTextAreaElement>(sub('ans')).readOnly = true;
+    $<HTMLButtonElement>(sub('eval')).hidden = true;
+    $<HTMLButtonElement>(sub('reveal')).hidden = true;
+    $<HTMLButtonElement>(sub('skip')).hidden = true;
+    const box = $(sub('fb'));
+    let html = '';
+    if (fb && fb.checks.length > 1) {
+      const cls = fb.score >= 75 ? 'good' : fb.score >= 50 ? 'mid' : 'low';
+      for (const c of fb.checks) if (!c.ok) { const e = misses.get(c.id) ?? { n: 0, msg: c.msg }; misses.set(c.id, { n: e.n + 1, msg: c.msg }); }
+      html += `<p class="verdict ${cls}">${esc(fb.score >= 75 ? T('Strong answer! Keep this structure.') : fb.score >= 50 ? T('Good start. Add what is missing and try again.') : T('Needs work. Follow the structure below and try again.'))}</p>
+        <div class="score ${cls}"><div class="score-num">${fb.score}<small> / 100</small></div><div class="meter"><i style="width:${fb.score}%"></i></div></div>
+        <ul class="checks">${fb.checks.map((c) => `<li class="${c.ok ? 'ok' : 'bad'}"><span>${esc(c.msg)}</span><span class="pts">${c.points}/${c.max}</span></li>`).join('')}</ul>`;
+      if (fb.misses.length) html += `<div class="box"><h4>${esc(T('Ideas worth adding'))}</h4>${tags(fb.misses, 'bad')}</div>`;
+      if (fb.hits.length) html += `<div class="box"><h4>${esc(T('Ideas you covered'))}</h4>${tags(fb.hits, 'ok')}</div>`;
+      html += `<p class="muted small">${esc(T('This is a checklist of form (structure, figures, key ideas, wording), not a judge of whether your content is good or true. Use it to rehearse.'))}</p>`;
+    }
+    html += `<div class="box good"><h4>${esc(q.src === 'custom' ? T('Your model answer') : T('Structure of a strong answer'))}</h4><p>${esc(q.outline)}</p></div>
+      <div class="box"><h4>${esc(T('How did it go? This decides when you will see this question again'))}</h4>
+        ${gradeBtns(suggested, false)}</div>
+      <div class="row"><button class="ghost" id="${sub('retry')}" type="button">${esc(T('Try again'))}</button></div>`;
+    box.innerHTML = html;
+    $(sub('retry')).onclick = () => {                  // otra vez la misma pregunta, con tu respuesta delante para mejorarla
+      const a = $<HTMLTextAreaElement>(sub('ans'));
+      a.readOnly = false;
+      for (const k of ['eval', 'reveal', 'skip']) $<HTMLButtonElement>(sub(k)).hidden = false;
+      box.innerHTML = '';
+      startTimer();
+      a.focus({ preventScroll: true });
+      reveal(a, 'nearest');
+    };
+    box.querySelectorAll<HTMLButtonElement>('[data-g]').forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const stats: InterviewStats = await api.invoke('prep:iv:grade', { id: q.id, grade: Number(b.dataset.g), ...(fb && fb.checks.length > 1 ? { score: fb.score } : {}) });
+        if (fb && fb.checks.length > 1) scores.push(fb.score);
+        statsLine(stats);
+        p.onGraded?.();
+        next();
+      } catch (e) { b.disabled = false; box.insertAdjacentHTML('afterbegin', `<p class="error">${esc(errMsg(e))}</p>`); }
+    }));
+    reveal(box, 'nearest');
+  }
+
+  function next() {
+    if (++at < qs.length) { show(); return; }
+    clearInterval(timer);
+    const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+    const worst = [...misses.values()].sort((a, b) => b.n - a.n).slice(0, 3);
+    // Consejo según la nota media y, si toca, un botón para subir o bajar de nivel
+    const lvSel = $<HTMLSelectElement>(p.level);
+    const cur = lvSel.value === '1' ? 1 : lvSel.value === '2' ? 2 : lvSel.value === '3' ? 3 : 0;        // 0 = mezcla o cualquier nivel
+    let advice = '', lvBtn = '', lvTo = '';
+    if (avg !== null && avg >= 75) {
+      if (cur === 3) advice = T('Great work! You can handle the hardest level.');
+      else { advice = T('Great work! Time for a harder level.'); lvTo = String(cur ? cur + 1 : 3); lvBtn = T('Try a harder level'); }
+    } else if (avg !== null && avg >= 50) advice = T('Good progress. Practice again to raise your score.');
+    else if (avg !== null) {
+      advice = T('This is how it improves: follow the structure of a strong answer and try again.');
+      if (cur !== 1) { lvTo = String(cur ? cur - 1 : 1); lvBtn = T('Try an easier level'); }
+    }
+    stage().innerHTML = `<h2 style="margin:0 0 8px">${esc(T('Practice complete'))}</h2>
+      <div class="tiles"><div class="tile"><b>${qs.length}</b><span>${esc(T('questions'))}</span></div>
+        ${avg === null ? '' : `<div class="tile"><b>${avg}</b><span>${esc(T('average score'))}</span></div>`}</div>
+      ${advice ? `<p class="verdict ${avg !== null && avg >= 75 ? 'good' : avg !== null && avg >= 50 ? 'mid' : 'low'}">${esc(advice)}</p>` : ''}
+      ${worst.length ? `<h3 class="sec">${esc(T('What to work on first'))}</h3><ul class="checks">${worst.map((w) => `<li class="bad"><span>${esc(w.msg)}</span><span class="pts">×${w.n}</span></li>`).join('')}</ul>` : ''}
+      <p class="muted small">${esc(T('The questions you rated «Again» or «Hard» come back soon; the easy ones wait longer.'))}</p>
+      <div class="row"><button class="cta small" id="${sub('again')}" type="button">${esc(T('Practice again'))}</button>${lvBtn ? `<button class="ghost" id="${sub('lvl')}" type="button">${esc(lvBtn)}</button>` : ''}</div>`;
+    $(sub('again')).onclick = () => void start().catch(fail);
+    if (lvBtn) $(sub('lvl')).onclick = () => { lvSel.value = lvTo; void start().catch(fail); };
+  }
+
+  $(p.start).onclick = (ev) => void busy(ev.currentTarget as HTMLButtonElement, start).catch(fail);
+  if (p.stats) $(p.lang).addEventListener('change', () => void refreshState());
+  idle();
+  return { run: () => start().catch(fail), idle, refreshState, started: () => qs.length > 0 };
 }
 
-function ivNext() {
-  if (++ivI < ivQs.length) { ivShow(); return; }
-  clearInterval(ivTimer);
-  const avg = ivScores.length ? Math.round(ivScores.reduce((a, b) => a + b, 0) / ivScores.length) : null;
-  const worst = [...ivMisses.values()].sort((a, b) => b.n - a.n).slice(0, 3);
-  stage().innerHTML = `<h2 style="margin:0 0 8px">${esc(T('Practice complete'))}</h2>
-    <div class="tiles"><div class="tile"><b>${ivQs.length}</b><span>${esc(T('questions'))}</span></div>
-      ${avg === null ? '' : `<div class="tile"><b>${avg}</b><span>${esc(T('average score'))}</span></div>`}</div>
-    ${worst.length ? `<h3 class="sec">${esc(T('What to work on first'))}</h3><ul class="checks">${worst.map((w) => `<li class="bad"><span>${esc(w.msg)}</span><span class="pts">×${w.n}</span></li>`).join('')}</ul>` : ''}
-    <p class="muted small">${esc(T('The questions you rated «Again» or «Hard» come back soon; the easy ones wait longer.'))}</p>
-    <div class="row"><button class="cta small" id="iv-again" type="button">${esc(T('Practice again'))}</button></div>`;
-  $('iv-again').onclick = () => void ivStart().catch((e) => { stage().innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; });
-}
+const ivPractice = makePractice({ level: 'iv-level', cat: 'iv-cat', lang: 'iv-lang', count: 'iv-count', start: 'iv-start', stage: 'iv-stage', stats: 'iv-stats', onGraded: () => void ivProgress() });
 
 // ---------- Mis documentos (CV, oferta, bancos de preguntas) ----------
 const IV_KINDS = ['cv', 'job', 'iq'];
+let ivHasDocs = false, ivAnswered = 0;
+const ivGuide = () => renderPath('iv-path', [
+  { title: T('Add your CV and the job posting'), sub: T('Optional: the questions become about you'), target: 'ivd-card', done: ivHasDocs },
+  { title: T('Practice answering'), sub: T('Write your answer and get a score'), target: 'iv-card', done: ivAnswered > 0 },
+  { title: T('Review your progress'), sub: T('See what to improve, then repeat'), target: 'ivp-body', done: false },
+]);
+ivGuide();
 
 async function ivdRender() {
-  const docs: DocMeta[] = (await api.invoke('prep:docs:list')).filter((d: DocMeta) => IV_KINDS.includes(d.kind));
-  const gap: { gap: GapReport; job?: string; cv?: string } | null = await api.invoke('prep:iv:gap');
-  let html = `<div class="card-head"><h2>${esc(T('Your documents'))}</h2></div>`;
+  const [all, gap]: [DocMeta[], { gap: GapReport; job?: string; cv?: string } | null] = await Promise.all([api.invoke('prep:docs:list'), api.invoke('prep:iv:gap')]);
+  const docs = all.filter((d: DocMeta) => IV_KINDS.includes(d.kind));
+  ivHasDocs = docs.some((d) => d.kind === 'cv' || d.kind === 'job');
+  ivGuide();
+  let html = `<h3 class="sec">${esc(T('Your documents'))}</h3>`;
   html += docs.length ? docs.map((d) => `<div class="doc-row"><div class="grow"><div class="t">${esc(d.title)}</div><small>${esc(kindName(d.kind))} · ${T('{n} words', { n: d.words })}</small></div>
       <button class="ghost danger" data-del="${d.id}" type="button">${esc(T('Delete'))}</button></div>`).join('')
-    : `<p class="muted">${esc(T('Nothing here yet. Paste a job posting and your CV on the left.'))}</p>`;
+    : `<p class="muted">${esc(T('Nothing here yet. Paste a job posting and your CV above.'))}</p>`;
   if (gap) {
     const g = gap.gap;
     const named = (a: { name: string; n: number }[]) => a.map((x) => (x.n > 1 ? `${x.name} ×${x.n}` : x.name));
@@ -203,14 +315,14 @@ async function ivdRender() {
   $('ivd-side').querySelectorAll<HTMLButtonElement>('[data-del]').forEach((b) => (b.onclick = async () => {
     if (!confirm(T('Delete this document?'))) return;
     await api.invoke('prep:docs:delete', b.dataset.del);
-    void ivdRender();
+    void ivRefreshAll();
   }));
   const go = document.getElementById('ivd-practice');
   if (go) go.onclick = () => {
     ($('iv-cat') as HTMLSelectElement).value = 'docs';
     ($('iv-level') as HTMLSelectElement).value = 'all';
-    showIv('practice');
-    void ivStart().catch((e) => { stage().innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; });
+    reveal($('iv-stage'));       // la práctica está en esta misma pantalla
+    void ivPractice.run();
   };
 }
 
@@ -219,7 +331,7 @@ function bindDocForm(p: { kind: string; title: string; subject?: string; text: s
   const say = (m: string, good = false) => { msg.textContent = m; msg.className = 'key-state ' + (good ? 'good' : 'muted'); };
   $<HTMLButtonElement>(p.add).onclick = async (ev) => {
     const text = $<HTMLTextAreaElement>(p.text).value;
-    if (!text.trim()) { $(p.text).focus(); return; }
+    if (!text.trim()) { $(p.text).focus({ preventScroll: true }); return; }
     try {
       await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:docs:add', {
         kind: ($(p.kind) as HTMLSelectElement).value, title: $<HTMLInputElement>(p.title).value, subject: p.subject ? $<HTMLInputElement>(p.subject).value : '', text }));
@@ -263,14 +375,16 @@ function bindDocForm(p: { kind: string; title: string; subject?: string; text: s
 async function ivProgress() {
   const s: InterviewStats = await api.invoke('prep:iv:state', { lang: ($('iv-lang') as HTMLSelectElement).value });
   const body = $('ivp-body');
+  ivAnswered = s.answered;
+  ivGuide();
   if (!s.answered) {
-    body.innerHTML = `<div class="empty"><p>${esc(T('No practice yet. Your scores will show up here.'))}</p></div>`;
+    body.innerHTML = `${progressHead()}<div class="empty"><p>${esc(T('No practice yet. Your scores will show up here.'))}</p></div>`;
     return;
   }
   const bar = (label: string, e: { n: number; avg: number }) => `<div class="bar-row"><span>${esc(label)}</span><div class="meter"><i style="width:${e.avg}%"></i></div><small>${e.avg} · ${T('{n} answers', { n: e.n })}</small></div>`;
   const lv = [1, 2, 3].filter((l) => s.byLevel[l]).map((l) => bar(levelName(l), s.byLevel[l]));
   const ct = Object.keys(s.byCat).sort().map((c) => bar(catName(c), s.byCat[c]));
-  body.innerHTML = `<div class="card-head"><h2>${esc(T('Your progress'))}</h2></div>
+  body.innerHTML = `${progressHead()}
     <div class="tiles">
       <div class="tile"><b>${s.answered}</b><span>${esc(T('questions practiced'))}</span></div>
       <div class="tile"><b>${s.streak}</b><span>${esc(T('day streak'))}</span></div>
@@ -284,27 +398,30 @@ async function ivProgress() {
   $('ivp-reset').onclick = async () => {
     if (!confirm(T('Delete your interview history and review schedule? This can\'t be undone.'))) return;
     await api.invoke('prep:reset', 'interview');
-    void ivProgress(); void ivRefreshState();
+    void ivProgress(); void ivPractice.refreshState();
   };
 }
 
-const showIv = segments('iv-seg', 'iv', (p) => {
-  if (p === 'practice') void ivRefreshState();
-  if (p === 'docs') void ivdRender();
-  if (p === 'progress') void ivProgress();
-});
-$('iv-start').onclick = (ev) => void busy(ev.currentTarget as HTMLButtonElement, ivStart).catch((e) => { stage().innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; });
-$('iv-lang').addEventListener('change', () => void ivRefreshState());
-bindDocForm({ kind: 'ivd-kind', title: 'ivd-title', text: 'ivd-text', add: 'ivd-add', imp: 'ivd-import', msg: 'ivd-msg' }, () => ivdRender());
-ivIdle();
+/** Documentos, estadísticas y progreso se repintan juntos: lo que añades o practicas cambia los tres a la vez. */
+async function ivRefreshAll() { await Promise.allSettled([ivdRender(), ivPractice.refreshState(), ivProgress()]); }
+bindDocForm({ kind: 'ivd-kind', title: 'ivd-title', text: 'ivd-text', add: 'ivd-add', imp: 'ivd-import', msg: 'ivd-msg' }, () => ivRefreshAll());
 
 // ═══════════════════════════ ESTUDIO ═══════════════════════════
 const STUDY_KINDS = ['notes', 'qa', 'assignment'];
 let subject = '';
 let libDocs: DocMeta[] = [];
+let stHasNotes = false, stAllDone = false, quizFinished = false;
+const stGuide = () => renderPath('st-path', [
+  { title: T('Add your notes'), sub: T('Paste text or drop PDF, Word or text files'), target: 'stl-card', done: stHasNotes },
+  { title: T('Review the flashcards'), sub: T('Recall the answer, then flip the card'), target: 'stc-card', done: stAllDone },
+  { title: T('Take a quiz'), sub: T('Multiple choice from your notes'), target: 'stq-card', done: quizFinished },
+  { title: T('Use your notes'), sub: T('Ask questions or break down an assignment'), target: 'sta-card', done: false },
+]);
+stGuide();
 
 async function loadSubjects() {
   libDocs = (await api.invoke('prep:docs:list')).filter((d: DocMeta) => STUDY_KINDS.includes(d.kind));
+  stHasNotes = libDocs.length > 0;
   const subs = [...new Set(libDocs.map((d) => d.subject).filter(Boolean))].sort();
   const sel = $<HTMLSelectElement>('st-subject');
   if (subject && !subs.includes(subject)) subject = '';
@@ -314,6 +431,7 @@ async function loadSubjects() {
   const keep = as.value;
   as.innerHTML = '<option value="">—</option>' + libDocs.filter((d) => d.kind === 'assignment').map((d) => `<option value="${d.id}">${esc(d.title)}</option>`).join('');
   as.value = keep;
+  stGuide();
 }
 
 // ---------- Tarjetas ----------
@@ -321,17 +439,21 @@ let cards: Card[] = [];
 let cardI = 0;
 let revealed = false;
 let cardDone = 0;
+let cardsBusy = false;                    // hay una tarjeta en pantalla (un repaso en curso)
 const cstage = () => $('stc-stage');
 
 async function stcHome() {
+  cardsBusy = false;
   const st: { due: number; fresh: number; total: number } = await api.invoke('prep:st:stats', subject);
+  stAllDone = st.total > 0 && st.due === 0 && st.fresh === 0;
+  stGuide();
   if (!st.total) {
     cstage().innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M3 9l9-4 9 4-9 4zM7 11v5c0 1.4 2.2 2.6 5 2.6s5-1.2 5-2.6v-5"/></svg>
-      <p>${esc(T('No cards yet. Add notes in the «Library» tab: definitions, key sentences and question/answer pairs become flashcards.'))}</p></div>`;
+      <p>${esc(T('No cards yet. Add notes in the Library: definitions, key sentences and question/answer pairs become flashcards.'))}</p>${addNotesBtn()}</div>`;
+    wireAddNotes(cstage(), 'stl-card', 'stl-text');
     return;
   }
-  cstage().innerHTML = `<div class="card-head"><h2>${esc(T('Flashcards'))}</h2></div>
-    <div class="tiles"><div class="tile"><b>${st.due}</b><span>${esc(T('to review today'))}</span></div><div class="tile"><b>${st.fresh}</b><span>${esc(T('new cards'))}</span></div><div class="tile"><b>${st.total}</b><span>${esc(T('cards in total'))}</span></div></div>
+  cstage().innerHTML = `<div class="tiles"><div class="tile"><b>${st.due}</b><span>${esc(T('to review today'))}</span></div><div class="tile"><b>${st.fresh}</b><span>${esc(T('new cards'))}</span></div><div class="tile"><b>${st.total}</b><span>${esc(T('cards in total'))}</span></div></div>
     <p class="muted">${esc(T('Cards are made from your notes: «What is…?» definitions, sentences with a blank, topics to explain and your own Q&A pairs. What you get wrong comes back sooner.'))}</p>
     <div class="row"><button class="cta small" id="stc-go" type="button">${esc(T('Start review'))}</button>
       <button class="ghost" id="stc-cram" type="button" title="${esc(T('Random cards, ignoring the schedule (for the day before the exam)'))}">${esc(T('Cram: shuffle everything'))}</button></div>`;
@@ -349,6 +471,7 @@ async function stcStart(cram: boolean) {
 function stcShow() {
   const c = cards[cardI];
   revealed = false;
+  cardsBusy = true;
   const typeName = c.type === 'def' ? T('Definition') : c.type === 'cloze' ? T('Fill in the blank') : c.type === 'topic' ? T('Explain it') : T('Question');
   const src = c.section && c.section !== c.doc ? `${c.doc} › ${c.section}` : c.doc;
   cstage().innerHTML = `<div class="qhead"><span class="chip">${esc(typeName)}</span>
@@ -356,6 +479,7 @@ function stcShow() {
       <span class="grow"></span><span class="chip">${cardI + 1} / ${cards.length}</span></div>
     <div class="fc-front">${esc(c.front)}</div>
     ${c.hint ? `<p class="muted small">💡 ${esc(c.hint)}</p>` : ''}
+    <p class="think">${esc(T('Think of the answer first, then flip the card.'))}</p>
     <div id="stc-back"></div>
     <div class="row"><button class="cta small" id="stc-show" type="button">${esc(T('Show answer'))}</button><span class="muted small">${esc(T('Space to flip · 1–4 to rate'))}</span></div>
     <p class="src">📄 ${esc(src)}</p>`;
@@ -368,7 +492,7 @@ function stcReveal() {
   revealed = true;
   const body = c.type === 'cloze' ? esc(c.front).replace('_____', `<mark>${esc(c.back)}</mark>`) : esc(c.back);
   $('stc-back').innerHTML = `<div class="box good"><div class="fc-back">${body}</div></div>
-    <div class="grades">${[0, 1, 2, 3].map((g) => `<button class="ghost g${g}" data-g="${g}" type="button">${g + 1} · ${esc(g === 0 ? T('Again') : g === 1 ? T('Hard') : g === 2 ? T('Good') : T('Easy'))}</button>`).join('')}</div>`;
+    ${gradeBtns(undefined, true)}`;
   ($('stc-show').parentElement as HTMLElement).hidden = true;
   $('stc-back').querySelectorAll<HTMLButtonElement>('[data-g]').forEach((b) => (b.onclick = () => void stcGrade(Number(b.dataset.g))));
 }
@@ -381,15 +505,19 @@ async function stcGrade(g: number) {
   cardDone++;
   if (g === 0) cards.push(c);                          // lo que falla vuelve a salir en esta misma sesión
   if (++cardI < cards.length) { stcShow(); return; }
+  cardsBusy = false;
   cstage().innerHTML = `<h2 style="margin:0 0 8px">${esc(T('Session complete'))}</h2><p class="muted">${esc(T('{n} cards reviewed.', { n: cardDone }))}</p>
-    <div class="row"><button class="cta small" id="stc-again" type="button">${esc(T('Back'))}</button></div>`;
+    <p class="verdict good">${esc(T('Come back tomorrow: the cards that were hard return sooner.'))}</p>
+    <div class="row"><button class="cta small" id="stq-from-cards" type="button">${esc(T('Now take the quiz'))}</button><button class="ghost" id="stc-again" type="button">${esc(T('Back'))}</button></div>`;
   $('stc-again').onclick = () => void stcHome();
+  $('stq-from-cards').onclick = () => reveal($('stq-card'));
 }
 
 document.addEventListener('keydown', (e) => {
-  if (!tabActive('tab-study') || activePane('st-seg') !== 'cards' || !cards.length) return;
+  if (!tabActive('tab-study') || !cardsBusy || !cards.length) return;
   const t = e.target as HTMLElement;
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || e.ctrlKey || e.altKey || e.metaKey) return;
+  // Con todo en una pantalla, las teclas solo valen cuando no estás escribiendo ni en un botón (el Espacio y el Intro ya lo pulsan)
+  if (/^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY|A)$/.test(t.tagName) || t.isContentEditable || e.ctrlKey || e.altKey || e.metaKey) return;
   if (!document.getElementById('stc-show')) return;
   if ((e.key === ' ' || e.key === 'Enter') && !revealed) { e.preventDefault(); stcReveal(); }
   else if (revealed && /^[1-4]$/.test(e.key)) void stcGrade(Number(e.key) - 1);
@@ -400,11 +528,12 @@ let quiz: QuizItem[] = [];
 let quizI = 0;
 let quizOk = 0;
 const wrongItems: QuizItem[] = [];
+let quizBusy = false;                     // hay una pregunta del cuestionario en pantalla
 const qstage = () => $('stq-stage');
 
 function stqHome() {
-  qstage().innerHTML = `<div class="card-head"><h2>${esc(T('Quiz'))}</h2></div>
-    <p class="muted">${esc(T('Multiple-choice questions built from the definitions and key sentences in your notes. The wrong ones go back into your flashcards.'))}</p>
+  quizBusy = false;
+  qstage().innerHTML = `<p class="muted">${esc(T('Multiple-choice questions built from the definitions and key sentences in your notes. The wrong ones go back into your flashcards.'))}</p>
     <div class="row"><label class="pick">${esc(T('Questions'))}<select id="stq-n"><option>5</option><option selected>10</option><option>20</option></select></label>
       <button class="cta small" id="stq-go" type="button">${esc(T('Start quiz'))}</button></div>`;
   $('stq-go').onclick = async () => {
@@ -417,6 +546,7 @@ function stqHome() {
 
 function stqShow() {
   const it = quiz[quizI];
+  quizBusy = true;
   qstage().innerHTML = `<div class="qhead"><span class="chip">${esc(it.kind === 'def' ? T('Definition') : T('Fill in the blank'))}</span><span class="grow"></span><span class="chip">${quizI + 1} / ${quiz.length}</span></div>
     <div class="qtext">${esc(it.prompt)}</div>
     <div class="opts">${it.options.map((o, i) => `<button class="opt" data-i="${i}" type="button">${esc(o)}</button>`).join('')}</div>
@@ -433,12 +563,16 @@ function stqShow() {
 }
 
 function stqEnd() {
+  quizBusy = false;
+  quizFinished = true;
+  stGuide();
   const pct = Math.round((100 * quizOk) / quiz.length);
   qstage().innerHTML = `<h2 style="margin:0 0 8px">${esc(T('Quiz complete'))}</h2>
     <div class="score ${pct >= 75 ? 'good' : pct >= 50 ? 'mid' : 'low'}"><div class="score-num">${quizOk}<small> / ${quiz.length}</small></div><div class="meter"><i style="width:${pct}%"></i></div></div>
     ${wrongItems.length ? `<h3 class="sec">${esc(T('Review these'))}</h3>${wrongItems.map((w) => `<div class="passage"><b>${esc(w.prompt)}</b>${esc(w.explain)}<div class="src">📄 ${esc(w.source)}</div></div>`).join('')}` : `<p class="muted">${esc(T('Perfect score!'))}</p>`}
-    <div class="row"><button class="cta small" id="stq-again" type="button">${esc(T('Back'))}</button></div>`;
+    <div class="row"><button class="cta small" id="stq-again" type="button">${esc(T('Back'))}</button>${wrongItems.length ? `<button class="ghost" id="stq-to-cards" type="button">${esc(T('Review the flashcards'))}</button>` : ''}</div>`;
   $('stq-again').onclick = stqHome;
+  if (wrongItems.length) $('stq-to-cards').onclick = () => reveal($('stc-card'));
 }
 
 // ---------- Preguntar a tus apuntes ----------
@@ -452,7 +586,7 @@ $('sta-form').addEventListener('submit', async (e) => {
   try {
     const r: { hits: Passage[]; stems: string[] } = await api.invoke('prep:st:ask', { q, subject });
     $('sta-out').innerHTML = r.hits.length ? `<p class="muted small">${esc(T('The passages of your notes that best match your question:'))}</p>${r.hits.map((h) => passageHtml(h, r.stems)).join('')}`
-      : `<div class="empty"><p>${esc(T('Nothing found in your notes. Try other words, or add more notes in the «Library» tab.'))}</p></div>`;
+      : `<div class="empty"><p>${esc(T('Nothing found in your notes. Try other words, or add more notes in the Library.'))}</p></div>`;
   } catch (err) { $('sta-out').innerHTML = `<p class="error">${esc(errMsg(err))}</p>`; }
 });
 
@@ -463,7 +597,7 @@ $('stx-go').onclick = async (ev) => {
   const out = $('stx-out');
   try {
     if (id) text = (await api.invoke('prep:docs:get', id))?.text ?? text;
-    if (!text.trim()) { $('stx-text').focus(); return; }
+    if (!text.trim()) { $('stx-text').focus({ preventScroll: true }); return; }
     const items = await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:st:assign', { text, subject }) as Promise<AssignItem[]>);
     if (!items) return;
     out.innerHTML = items.map((it, i) => `<div class="item-card">
@@ -471,7 +605,7 @@ $('stx-go').onclick = async (ev) => {
       <div class="box"><h4>${esc(T('How to structure your answer'))}</h4><ol>${it.shape.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></div>
       ${it.ideas.length ? `<div class="box"><h4>${esc(T('Ideas to cover'))}</h4>${tags(it.ideas)}</div>` : ''}
       <div class="box"><h4>${esc(T('Where to look in your notes'))}</h4>${it.passages.length ? it.passages.map((p) => passageHtml(p, it.ideas.map(stemW))).join('')
-        : `<p class="muted">${esc(T('No passage found. Add your notes in the «Library» tab to get pointers here.'))}</p>`}</div>
+        : `<p class="muted">${esc(T('No passage found. Add your notes in the Library to get pointers here.'))}</p>`}</div>
       <details class="tip"><summary>${esc(T('Check my draft against these ideas'))}</summary>
         <textarea class="answer" data-draft="${i}" rows="5" placeholder="${esc(T('Paste or write your answer here…'))}"></textarea>
         <div class="row"><button class="ghost hot" data-check="${i}" type="button">${esc(T('Check'))}</button></div><div data-cov="${i}"></div></details></div>`).join('');
@@ -487,16 +621,13 @@ $('stx-go').onclick = async (ev) => {
   } catch (e) { out.innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; }
 };
 
-// ---------- Biblioteca ----------
-async function stlRender() {
-  await loadSubjects();
-  const box = $('stl-list');
+// ---------- Biblioteca (la misma lista de documentos se enseña también en Enseñar › Tus apuntes) ----------
+function renderDocs(box: HTMLElement, docs: DocMeta[], after: () => void) {
   const bySub = new Map<string, DocMeta[]>();
-  for (const d of libDocs) bySub.set(d.subject, [...(bySub.get(d.subject) ?? []), d]);
-  let html = `<div class="card-head"><h2>${esc(T('Your library'))}</h2></div>`;
-  if (!libDocs.length) html += `<p class="muted">${esc(T('Nothing here yet. Paste your notes or import a file on the left.'))}</p>`;
-  for (const [sub, docs] of [...bySub].sort((a, b) => a[0].localeCompare(b[0]))) {
-    html += `<h3 class="sec">${esc(sub || T('No subject'))}</h3>` + docs.map((d) => `<div class="doc-row"><div class="grow"><div class="t">${esc(d.title)}</div>
+  for (const d of docs) bySub.set(d.subject, [...(bySub.get(d.subject) ?? []), d]);
+  let html = docs.length ? '' : `<p class="muted">${esc(T('Nothing here yet. Paste your notes or import a file above.'))}</p>`;
+  for (const [sub, list] of [...bySub].sort((a, b) => a[0].localeCompare(b[0]))) {
+    html += `<h3 class="sec">${esc(sub || T('No subject'))}</h3>` + list.map((d) => `<div class="doc-row"><div class="grow"><div class="t">${esc(d.title)}</div>
       <small>${esc(kindName(d.kind))} · ${T('{n} words', { n: d.words })} · ${new Date(d.addedAt).toLocaleDateString(getLang())}</small></div>
       <button class="ghost danger" data-del="${d.id}" type="button">${esc(T('Delete'))}</button></div>`).join('');
   }
@@ -504,40 +635,43 @@ async function stlRender() {
   box.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((b) => (b.onclick = async () => {
     if (!confirm(T('Delete this document?'))) return;
     await api.invoke('prep:docs:delete', b.dataset.del);
-    void stlRender();
+    after();
   }));
 }
 
-bindDocForm({ kind: 'stl-kind', title: 'stl-title', subject: 'stl-subject', text: 'stl-text', add: 'stl-add', imp: 'stl-import', msg: 'stl-msg' }, () => stlRender());
+async function stlRender() {
+  await loadSubjects();
+  const si = $<HTMLInputElement>('stl-subject');
+  if (!si.value && subject) si.value = subject;                 // los apuntes nuevos van a la materia que estás viendo
+  renderDocs($('stl-list'), libDocs, () => void studyRefresh());
+}
 
-const showSt = segments('st-seg', 'st', (p) => {
-  if (p === 'cards') void stcHome();
-  if (p === 'quiz') stqHome();
-  if (p === 'assign' || p === 'lib') void loadSubjects();
-  if (p === 'lib') void stlRender();
-});
+/** Biblioteca, tarjetas y cuestionario se repintan juntos; un repaso o un cuestionario a medias no se pierde. */
+async function studyRefresh() {
+  await Promise.allSettled([stlRender(), cardsBusy ? Promise.resolve() : stcHome()]);
+  if (!quizBusy) stqHome();
+}
+
+bindDocForm({ kind: 'stl-kind', title: 'stl-title', subject: 'stl-subject', text: 'stl-text', add: 'stl-add', imp: 'stl-import', msg: 'stl-msg' }, () => studyRefresh());
+
 $('st-subject').addEventListener('change', (e) => {
   subject = (e.target as HTMLSelectElement).value;
-  showSt(activePane('st-seg'));
+  cardsBusy = false; quizBusy = false;                // otra materia: tarjetas y cuestionario empiezan de cero
+  void stcHome(); stqHome();
 });
 
 // ---------- Al entrar en cada pestaña y al cambiar de idioma ----------
-document.querySelector('nav button[data-tab="interview"]')!.addEventListener('click', () => { showIv(activePane('iv-seg')); });
-document.querySelector('nav button[data-tab="study"]')!.addEventListener('click', () => { void loadSubjects().then(() => showSt(activePane('st-seg'))); });
+document.querySelector('nav button[data-tab="interview"]')!.addEventListener('click', () => { void ivRefreshAll(); });
+document.querySelector('nav button[data-tab="study"]')!.addEventListener('click', () => { void studyRefresh(); });
 // Al cambiar el idioma se repintan solo las pantallas de reposo (sin perder una práctica, un repaso o un desglose a medias).
 // Se espera un instante: app.ts es quien cambia el idioma al recibir el mismo evento.
 let shownLang = getLang();
 api.on('settings', () => setTimeout(() => {
   if (getLang() === shownLang) return;
   shownLang = getLang();
-  if (!ivQs.length) ivIdle();
-  void ivRefreshState();
-  if (tabActive('tab-interview')) { const p = activePane('iv-seg'); if (p === 'docs' || p === 'progress') showIv(p); }
-  void loadSubjects();
-  if (tabActive('tab-study')) {
-    const p = activePane('st-seg');
-    if (p === 'lib' || (p === 'cards' && document.getElementById('stc-go')) || (p === 'quiz' && document.getElementById('stq-go'))) showSt(p);
-  }
+  if (!ivPractice.started()) ivPractice.idle();
+  void ivRefreshAll();
+  void studyRefresh();
 }, 0));
 
 // ═══════════════════════════ ENSEÑAR ═══════════════════════════
@@ -551,17 +685,27 @@ const covHtml = (c: Coverage) => (c.words < 3 ? '' : `<div class="score ${c.pct 
 
 let tcSubject = '';
 let tcShown = false;                      // hay un plan en pantalla
+let tcHasNotes = false;
+const tcGuide = () => renderPath('tc-path', [
+  { title: T('Add your notes'), sub: T('Each heading becomes a topic you can teach'), target: 'tcn-card', done: tcHasNotes },
+  { title: T('Choose the topic, time and audience'), sub: T('Then press «Prepare the class»'), target: 'tc-card', done: tcShown },
+  { title: T('Read and rehearse the plan'), sub: T('Copy it, save it and check your explanation'), target: 'tcp-card', done: false },
+]);
+tcGuide();
 const tstage = () => $('tc-stage');
 const tcArgs = () => ({ subject: tcSubject, topic: $<HTMLSelectElement>('tc-topic').value, minutes: Number($<HTMLSelectElement>('tc-min').value), audience: $<HTMLSelectElement>('tc-aud').value });
 
 function tcIdle(hasNotes: boolean) {
   tcShown = false;
   tstage().innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3zM8 20h8M12 16v4M7 8h6M7 11h4"/></svg>
-    <p>${esc(hasNotes ? T('Choose a topic and the length of the class, then press «Prepare the class».') : T('No notes yet. Add your notes in Study › Library (type, paste or drop .txt, .md, .docx and .pdf files) and every heading becomes a topic you can teach.'))}</p></div>`;
+    <p>${esc(hasNotes ? T('Choose a topic and the length of the class, then press «Prepare the class».') : T('No notes yet. Add your notes in the «Your notes» card (type, paste or drop .txt, .md, .docx and .pdf files) and every heading becomes a topic you can teach.'))}</p>${hasNotes ? '' : addNotesBtn()}</div>`;
+  if (!hasNotes) wireAddNotes(tstage(), 'tcn-card', 'tcn-text');
 }
 
 async function tcLoad() {
-  const docs: DocMeta[] = (await api.invoke('prep:docs:list')).filter((d: DocMeta) => d.kind === 'notes');
+  await loadSubjects();                              // también deja al día la lista de materias que comparte con Estudio
+  const docs = libDocs.filter((d) => d.kind === 'notes');
+  tcHasNotes = docs.length > 0;
   const subs = [...new Set(docs.map((d) => d.subject).filter(Boolean))].sort();
   if (tcSubject && !subs.includes(tcSubject)) tcSubject = '';
   $('tc-subject').innerHTML = `<option value="">${esc(T('All subjects'))}</option>` + subs.map((s) => `<option value="${esc(s)}"${s === tcSubject ? ' selected' : ''}>${esc(s)}</option>`).join('');
@@ -570,18 +714,23 @@ async function tcLoad() {
   const keep = sel.value;
   sel.innerHTML = `<option value="">${esc(T('The whole subject'))}</option>` + topics.map((t) => `<option value="${esc(t.id)}">${esc(t.heading)} · ${esc(t.doc)} (${esc(T('{n} words', { n: t.words }))})</option>`).join('');
   sel.value = topics.some((t) => t.id === keep) ? keep : '';
+  renderDocs($('tcn-list'), docs, () => void tcLoad());
+  const si = $<HTMLInputElement>('tcn-subject');
+  if (!si.value && tcSubject) si.value = tcSubject;  // los apuntes nuevos van a la materia que estás viendo
   if (!tcShown) tcIdle(topics.length > 0);
+  tcGuide();
 }
 
 async function tcGenerate() {
   try {
     const r: { plan: LessonPlan; markdown: string } = await api.invoke('prep:teach:plan', tcArgs());
     tcRender(r.plan, r.markdown);
-  } catch (e) { tcShown = false; tstage().innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; }
+  } catch (e) { tcShown = false; tcGuide(); tstage().innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; }
 }
 
 function tcRender(p: LessonPlan, md: string) {
   tcShown = true;
+  tcGuide();
   const fit = p.fit.verdict === 'long' ? T('Your notes for this topic take about {a} minutes to explain, and you have {b} for the explanation: choose a narrower topic or a longer class.', { a: p.fit.spoken, b: p.fit.direct })
     : p.fit.verdict === 'short' ? T('Your notes cover about {a} minutes of the {b} you have for the explanation: add examples or activities to your notes, or choose a wider topic.', { a: p.fit.spoken, b: p.fit.direct })
     : T('Your notes fit the {b} minutes of explanation (about {a} minutes of talking).', { a: p.fit.spoken, b: p.fit.direct });
@@ -615,9 +764,13 @@ function tcRender(p: LessonPlan, md: string) {
   };
 }
 
-$('tc-go').onclick = (ev) => void busy(ev.currentTarget as HTMLButtonElement, tcGenerate);
+$('tc-go').onclick = (ev) => void busy(ev.currentTarget as HTMLButtonElement, async () => {
+  await tcGenerate();
+  reveal($('tc-stage'));         // el plan sale en su tarjeta, también cuando va debajo
+});
 $('tc-subject').addEventListener('change', (e) => { tcSubject = (e.target as HTMLSelectElement).value; tcShown = false; void tcLoad(); });
 $('tc-topic').addEventListener('change', () => { if (tcShown) void tcGenerate(); });
+bindDocForm({ kind: 'tcn-kind', title: 'tcn-title', subject: 'tcn-subject', text: 'tcn-text', add: 'tcn-add', imp: 'tcn-import', msg: 'tcn-msg' }, () => tcLoad());
 
 // ═══════════════════════════ REUNIONES DE TRABAJO ═══════════════════════════
 const spark = (vals: number[], max: number, label: string) => `<div class="spark" title="${esc(label)}">${vals.map((v) => `<i style="height:${Math.max(6, Math.round((Math.min(v, max) / max) * 100))}%" title="${v}"></i>`).join('')}</div>`;
@@ -626,6 +779,8 @@ const tipBoxes = (t: CoachTips) => `${t.work.length ? `<div class="box"><h4>${es
 async function cohRender() {
   const o: CoachOverview = await api.invoke('prep:coach:overview');
   const box = $('coh-stage');
+  coHabits = o.meetings.length > 0;
+  coGuide();
   if (!o.meetings.length) {
     box.innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>
       <p>${esc(T('Not enough of your own speech yet. Record a few meetings in the Live tab with your microphone on (at least {n} words from you in each) and your habits will show up here.', { n: 30 }))}</p>
@@ -637,13 +792,17 @@ async function cohRender() {
   const withOthers = S.filter((s) => s.others);
   const share = withOthers.length ? Math.round(withOthers.reduce((a, s) => a + s.talkShare, 0) / withOthers.length) : 0;
   const chrono = rows.slice().reverse();
-  box.innerHTML = `<div class="card-head"><h2>${esc(T('Your habits in your last meetings'))}</h2></div>
-    <div class="tiles">
+  box.innerHTML = `<div class="tiles">
       <div class="tile"><b>${n}</b><span>${esc(T('meetings measured'))}</span></div>
       <div class="tile"><b>${withOthers.length ? share + '%' : '—'}</b><span>${esc(T('of the talking time was yours'))}</span></div>
       <div class="tile"><b>${(Math.round(avg((s) => s.fillers) * 10) / 10)}</b><span>${esc(T('fillers per 100 words'))}</span></div>
       <div class="tile"><b>${S.reduce((a, s) => a + s.questions, 0)}</b><span>${esc(T('questions you asked'))}</span></div>
     </div>
+    <details class="tip"><summary>${esc(T('What is a good number?'))}</summary>${bullets([
+      T('Talking time: 40–60% is balanced in a discussion; much more leaves little room for the others.'),
+      T('Fillers: under 4 per 100 words sounds natural. A short pause works better than «um».'),
+      T('Questions: one or two per meeting show you are listening.'),
+      T('Promises: say who does what and by when.')])}</details>
     ${tipBoxes(o.habits)}
     <div class="box"><h4>${esc(T('Fillers per 100 words, oldest to newest'))}</h4>${spark(chrono.map((r) => r.stats.fillers), 10, T('Fillers per 100 words, oldest to newest'))}</div>
     <h3 class="sec">${esc(T('Meeting by meeting'))}</h3>
@@ -668,6 +827,7 @@ async function copAgenda() {
   try {
     const r: { plan: AgendaPlan; markdown: string } = await api.invoke('prep:coach:agenda', args);
     copShown = true;
+    coGuide();
     const p = r.plan;
     let at = 0;
     out.innerHTML = `<div class="card-head"><h2>${esc(p.title)}</h2></div>
@@ -689,25 +849,25 @@ async function copAgenda() {
 }
 $('cop-go').onclick = (ev) => void busy(ev.currentTarget as HTMLButtonElement, copAgenda);
 let copShown = false;
+let coHabits = false, coStarted = false;
+const coGuide = () => renderPath('co-path', [
+  { title: T('See your habits'), sub: coHabits ? T('Measured from your saved meetings') : T('Record meetings in the Live tab first'), target: 'coh-card', done: coHabits },
+  { title: T('Plan your next meeting'), sub: T('Get a timed agenda in seconds'), target: 'cop-card', done: copShown },
+  { title: T('Rehearse typical situations'), sub: T('Practice what to say and get a score'), target: 'cr-card', done: coStarted },
+]);
 function copIdle() {
   copShown = false;
+  coGuide();
   $('cop-stage').innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/></svg><p>${esc(T('Write the goal and the topics, then press «Build the agenda». You get a timed agenda, what to say to open, useful questions, roles and a checklist to close.'))}</p></div>`;
 }
 copIdle();
 
-// ---------- Ensayar situaciones: reutiliza la práctica de entrevistas con el tipo «Work meetings» ----------
-$('cop-practice').onclick = () => {
-  document.querySelector<HTMLButtonElement>('nav button[data-tab="interview"]')!.click();
-  showIv('practice');
-  ($('iv-level') as HTMLSelectElement).value = 'all';
-  ($('iv-cat') as HTMLSelectElement).value = 'meeting';
-  ($('iv-count') as HTMLSelectElement).value = '10';
-  void ivStart().catch((e) => { stage().innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; });
-};
+// ---------- Ensayar situaciones: la misma práctica de preguntas que Entrevista (tipo «Work meetings»), en esta misma pantalla ----------
+const coPractice = makePractice({ level: 'cr-level', cat: 'cr-cat', lang: 'cr-lang', count: 'cr-count', start: 'cr-start', stage: 'cr-stage', idleText: () => T('Choose the level and press «Start rehearsing».'), onStart: () => { coStarted = true; coGuide(); } });
 
-const showCo = segments('co-seg', 'co', (p) => { if (p === 'habits') void cohRender().catch((e) => { $('coh-stage').innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; }); });
+const cohShow = () => cohRender().catch((e) => { $('coh-stage').innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; });
 document.querySelector('nav button[data-tab="teach"]')!.addEventListener('click', () => { void tcLoad(); });
-document.querySelector('nav button[data-tab="coach"]')!.addEventListener('click', () => { showCo(activePane('co-seg')); });
+document.querySelector('nav button[data-tab="coach"]')!.addEventListener('click', () => { void cohShow(); });
 let langSeenByNewTabs = getLang();
 // Al cambiar el idioma: el plan de clase se rehace solo si no estás ensayando; los hábitos se repintan
 api.on('settings', () => setTimeout(() => {
@@ -715,6 +875,7 @@ api.on('settings', () => setTimeout(() => {
   langSeenByNewTabs = getLang();
   void tcLoad();
   if (tcShown && !($('tc-reh') as HTMLTextAreaElement | null)?.value) void tcGenerate();
-  if (tabActive('tab-coach') && activePane('co-seg') === 'habits') showCo('habits');
+  if (tabActive('tab-coach')) void cohShow();
   if (!copShown) copIdle();
+  if (!coPractice.started()) coPractice.idle();
 }, 0));

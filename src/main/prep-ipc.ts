@@ -19,7 +19,10 @@ import { shuffle } from './util';
 
 type L = 'en' | 'es';
 let state: PrepState = { srs: {}, history: [] };      // se carga al registrar los canales (con la app ya lista)
-const session = new Map<string, Question>();   // preguntas de la práctica en curso (para evaluarlas por su id)
+// Preguntas entregadas a la interfaz (para evaluarlas por su id). Con Entrevista y Reuniones en pantalla a la vez, empezar una práctica
+// no borra las de la otra: solo se descartan las más antiguas cuando hay demasiadas.
+const session = new Map<string, Question>();
+const SESSION_MAX = 400;
 
 const str = (v: unknown, max: number) => String(v ?? '').slice(0, max);
 const int = (v: unknown, lo: number, hi: number, d: number) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -43,13 +46,17 @@ async function saveMarkdown(win: BrowserWindow | null, title: string, md: string
 }
 
 /** Banco + preguntas generadas con tu CV y la oferta + tus propios bancos de preguntas. */
+let poolKey = '', poolCache: Question[] = [];
 function buildPool(practice: L): Question[] {
   const docs = getDocs(['cv', 'job', 'iq']);
+  const key = `${practice}|${getLang()}|` + docs.map((d) => `${d.id}:${d.text.length}`).join(',');
+  if (key === poolKey) return poolCache;                       // se pide al entrar en la pestaña y tras cada respuesta: solo se rehace si cambian los documentos
   const job = latest(docs, 'job'), cv = latest(docs, 'cv');
   const gen = job || cv ? questionsFromDocs({ job: job?.text, cv: cv?.text, lang: practice, jobTitle: job?.title, cvTitle: cv?.title }) : [];
   const custom = docs.filter((d) => d.kind === 'iq').flatMap((d) => questionsFromPack(d.text, d.title));
   const seen = new Set<string>();
-  return [...fromBank(practice, getLang()), ...gen, ...custom].filter((q) => !seen.has(q.id) && !!seen.add(q.id));
+  poolKey = key;
+  return (poolCache = [...fromBank(practice, getLang()), ...gen, ...custom].filter((q) => !seen.has(q.id) && !!seen.add(q.id)));
 }
 
 let cardKey = '', cardCache: Card[] = [];
@@ -95,11 +102,14 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null) {
   });
 
   // ---------- Entrevistas ----------
+  let gapKey = '', gapCache: { gap: GapReport; job?: string; cv?: string } | null = null;
   ipcMain.handle('prep:iv:gap', (): { gap: GapReport; job?: string; cv?: string } | null => {
     const docs = getDocs(['cv', 'job']);
     const job = latest(docs, 'job'), cv = latest(docs, 'cv');
     if (!job) return null;
-    return { gap: gapAnalysis(job.text, cv?.text ?? '', getLang()), job: job.title, cv: cv?.title };
+    const key = `${getLang()}|${job.id}:${job.text.length}|${cv ? cv.id + ':' + cv.text.length : ''}`;
+    if (key !== gapKey) { gapCache = { gap: gapAnalysis(job.text, cv?.text ?? '', getLang()), job: job.title, cv: cv?.title }; gapKey = key; }
+    return gapCache;
   });
   ipcMain.handle('prep:iv:state', (_, o?: { lang?: string }) => interviewStats(state.history, state.srs, buildPool(practiceLang(o?.lang))));
   ipcMain.handle('prep:iv:start', (_, o: { level?: unknown; cat?: unknown; count?: unknown; lang?: unknown }) => {
@@ -109,8 +119,8 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null) {
     const cat = cats.includes(String(o?.cat)) ? (o.cat as PickOpts['cat']) : 'all';
     const pool = buildPool(lang);
     const questions = pickQuestions(pool, state.srs, { level, cat, count: int(o?.count, 1, 30, 10) });
-    session.clear();
-    for (const q of questions) session.set(q.id, q);
+    for (const q of questions) { session.delete(q.id); session.set(q.id, q); }
+    while (session.size > SESSION_MAX) session.delete(session.keys().next().value as string);
     return { questions, stats: interviewStats(state.history, state.srs, pool) };
   });
   ipcMain.handle('prep:iv:evaluate', (_, o: { id: string; answer: string }): { feedback: Feedback; grade: Grade } => {
@@ -164,7 +174,7 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null) {
   const lessonFor = (o: { topic?: string; subject?: string; minutes?: number; audience?: string }) => {
     const audience: Audience = o?.audience === 'beginners' || o?.audience === 'advanced' ? o.audience : 'general';
     const plan = buildLesson(notes(o?.subject), { topic: str(o?.topic, 80), subject: str(o?.subject, 100), minutes: int(o?.minutes, 10, 180, 45), audience });
-    if (!plan) throw new Error(T('No notes to plan a lesson from. Add your notes in Study › Library first.'));
+    if (!plan) throw new Error(T('No notes to plan a lesson from. Add your notes in «Your notes» first.'));
     return plan;
   };
   ipcMain.handle('prep:teach:topics', (_, subject?: string) => lessonTopics(notes(subject)));
