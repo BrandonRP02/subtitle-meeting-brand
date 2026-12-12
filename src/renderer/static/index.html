@@ -34,6 +34,12 @@
           <button data-tab="meetings">
             <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/></svg>Meetings
           </button>
+          <button data-tab="interview">
+            <svg viewBox="0 0 24 24"><path d="M3 8h18v11H3zM9 8V5h6v3M3 13h18M11 13h2"/></svg>Interview
+          </button>
+          <button data-tab="study">
+            <svg viewBox="0 0 24 24"><path d="M3 9l9-4 9 4-9 4zM7 11v5c0 1.4 2.2 2.6 5 2.6s5-1.2 5-2.6v-5M21 9v6"/></svg>Study
+          </button>
           <button data-tab="settings">
             <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg>Settings
           </button>
@@ -104,6 +110,175 @@
           <div class="meetings-grid">
             <div id="meeting-list" class="card glass scrolls list"></div>
             <div id="meeting-detail" class="card glass scrolls"><div class="empty"><p>Select a meeting</p></div></div>
+          </div>
+        </section>
+
+        <!-- ============ ENTREVISTA (sin IA: banco de preguntas, reglas y tus documentos) ============ -->
+        <section id="tab-interview" class="tab">
+          <header class="hero">
+            <div>
+              <h1>Interview prep</h1>
+              <p class="muted">Practice with a question bank from basic to advanced and with your own CV and job posting. No AI involved: it runs offline, with rules and your documents.</p>
+            </div>
+            <div class="seg" id="iv-seg">
+              <button data-p="practice" class="on">Practice</button>
+              <button data-p="docs">My documents</button>
+              <button data-p="progress">Progress</button>
+            </div>
+          </header>
+
+          <div class="pane on" id="iv-practice">
+            <div class="meetings-grid">
+              <section class="card glass scrolls form">
+                <label>Level
+                  <select id="iv-level">
+                    <option value="mix">Full interview (basic → advanced)</option>
+                    <option value="all">Any level</option>
+                    <option value="1">Basic</option>
+                    <option value="2">Intermediate</option>
+                    <option value="3">Advanced</option>
+                  </select>
+                </label>
+                <label>Type of question
+                  <select id="iv-cat">
+                    <option value="all">All types</option>
+                    <option value="intro">About you</option>
+                    <option value="behavioral">Behavioral (STAR)</option>
+                    <option value="situational">Situational</option>
+                    <option value="thinking">Problem solving</option>
+                    <option value="closing">Closing</option>
+                    <option value="docs">From my CV and job posting</option>
+                    <option value="custom">My own question banks</option>
+                  </select>
+                </label>
+                <label>Language of the questions
+                  <select id="iv-lang">
+                    <option value="ui">Same as the interface</option>
+                    <option value="en">English</option>
+                    <option value="es">Spanish</option>
+                  </select>
+                </label>
+                <label>Number of questions
+                  <select id="iv-count"><option value="5">5</option><option value="10" selected>10</option><option value="15">15</option></select>
+                </label>
+                <button class="cta small" id="iv-start" type="button">Start practice</button>
+                <p id="iv-stats" class="hint-box"></p>
+              </section>
+              <section class="card glass scrolls" id="iv-stage"></section>
+            </div>
+          </div>
+
+          <div class="pane" id="iv-docs">
+            <div class="meetings-grid">
+              <section class="card glass scrolls form">
+                <p class="hint-box">Add your CV and the job posting you are applying to: the questions are generated from them, and the skills they ask for are compared with the ones on your CV. You can also load your own question bank. Everything stays on your PC.</p>
+                <label>Type
+                  <select id="ivd-kind">
+                    <option value="job">Job posting</option>
+                    <option value="cv">My CV</option>
+                    <option value="iq">Question bank (Q: / A:)</option>
+                  </select>
+                </label>
+                <label>Title <small>(optional)</small>
+                  <input id="ivd-title" maxlength="120" spellcheck="false" placeholder="E.g. Backend Engineer at Acme" />
+                </label>
+                <label>Text
+                  <textarea id="ivd-text" rows="8" placeholder="Paste the text here…"></textarea>
+                </label>
+                <div class="key-row">
+                  <button class="cta small" id="ivd-add" type="button">Add</button>
+                  <button class="ghost" id="ivd-import" type="button">Import file…</button>
+                </div>
+                <p id="ivd-msg" class="key-state muted"></p>
+                <p class="hint-box">Question bank format: a line starting with «Q:» is the question and «A:» is your model answer. Begin a question with [basic], [intermediate] or [advanced] to set its level.</p>
+              </section>
+              <section class="card glass scrolls" id="ivd-side"></section>
+            </div>
+          </div>
+
+          <div class="pane" id="iv-progress">
+            <section class="card glass scrolls" id="ivp-body"></section>
+          </div>
+        </section>
+
+        <!-- ============ ESTUDIO (sin IA: tus apuntes, tarjetas, cuestionarios y tareas) ============ -->
+        <section id="tab-study" class="tab">
+          <header class="hero">
+            <div>
+              <h1>Study</h1>
+              <p class="muted">Turn your own notes into flashcards and quizzes, search them and break down an assignment. No AI involved: it only uses what you give it, offline.</p>
+            </div>
+            <div class="hero-right">
+              <label class="pick">Subject
+                <select id="st-subject"><option value="">All subjects</option></select>
+              </label>
+              <div class="seg" id="st-seg">
+                <button data-p="cards" class="on">Flashcards</button>
+                <button data-p="quiz">Quiz</button>
+                <button data-p="ask">Ask my notes</button>
+                <button data-p="assign">Assignment</button>
+                <button data-p="lib">Library</button>
+              </div>
+            </div>
+          </header>
+
+          <div class="pane on" id="st-cards"><section class="card glass scrolls" id="stc-stage"></section></div>
+          <div class="pane" id="st-quiz"><section class="card glass scrolls" id="stq-stage"></section></div>
+          <div class="pane" id="st-ask">
+            <section class="card glass scrolls">
+              <form id="sta-form" class="search wide">
+                <input id="sta-q" maxlength="300" spellcheck="false" placeholder="Ask your notes: e.g. how do muscle cells get their energy?" />
+                <button type="submit" class="ghost hot">Search</button>
+              </form>
+              <div id="sta-out"></div>
+            </section>
+          </div>
+          <div class="pane" id="st-assign">
+            <section class="card glass scrolls">
+              <div class="grid2">
+                <label class="stack">Paste the assignment or exam questions
+                  <textarea id="stx-text" rows="6" placeholder="E.g. 1. Explain how… 2. Compare…"></textarea>
+                </label>
+                <div class="stack">
+                  <label class="stack">…or pick a saved assignment
+                    <select id="stx-doc"><option value="">—</option></select>
+                  </label>
+                  <button class="cta small" id="stx-go" type="button">Break it down</button>
+                  <p class="hint-box">You get, for each question: how to structure the answer, the ideas from your notes to cover and where to find them. It does not write the answer for you: it points you to your own material.</p>
+                </div>
+              </div>
+              <div id="stx-out"></div>
+            </section>
+          </div>
+          <div class="pane" id="st-lib">
+            <div class="meetings-grid">
+              <section class="card glass scrolls form">
+                <label>Type
+                  <select id="stl-kind">
+                    <option value="notes">Notes or study material</option>
+                    <option value="qa">Questions and answers (Q: / A:)</option>
+                    <option value="assignment">Assignment or exam</option>
+                  </select>
+                </label>
+                <label>Subject
+                  <input id="stl-subject" maxlength="60" spellcheck="false" list="stl-subjects" placeholder="E.g. Biology" />
+                  <datalist id="stl-subjects"></datalist>
+                </label>
+                <label>Title <small>(optional)</small>
+                  <input id="stl-title" maxlength="120" spellcheck="false" placeholder="E.g. Unit 3 notes" />
+                </label>
+                <label>Text
+                  <textarea id="stl-text" rows="8" placeholder="Paste the text here…"></textarea>
+                </label>
+                <div class="key-row">
+                  <button class="cta small" id="stl-add" type="button">Add</button>
+                  <button class="ghost" id="stl-import" type="button">Import file…</button>
+                </div>
+                <p id="stl-msg" class="key-state muted"></p>
+                <p class="hint-box">Supported files: .txt, .md and .docx. For a PDF, copy its text and paste it here. Titles written as «# Title», numbered («2.1 Title») or in CAPITALS help to split your notes into sections.</p>
+              </section>
+              <section class="card glass scrolls" id="stl-list"></section>
+            </div>
           </div>
         </section>
 

@@ -2,6 +2,7 @@ import type { CaptionEvent, EngineStatus, Meeting, Segment, Settings, SetupProgr
 import { Capture } from './capture';
 import { getLang, T } from '../i18n';
 import { cacheLang, cachedLang, localizeStatic } from './i18n-dom';
+import './prep';   // pestañas Entrevista y Estudio
 
 declare global { interface Window { api: { invoke(c: string, ...a: unknown[]): Promise<any>; on(c: string, cb: (p: any) => void): () => void } } }
 const api = window.api;

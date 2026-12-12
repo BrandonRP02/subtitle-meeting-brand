@@ -114,6 +114,56 @@ export interface SetupProgress { step: string; label: string; got?: number; tota
 /** items: lista (parcial o final) que reemplaza a la anterior · pending: se está generando una nueva (la anterior se atenúa, no se borra) · clear: vaciar */
 export interface SuggestionsEvent { forId: string; items?: string[]; done: boolean; pending?: boolean; clear?: boolean }
 
+// ---------- Preparación: entrevistas y estudio (sin IA: banco de preguntas, reglas y tus documentos) ----------
+/** cv · job: tu CV y la oferta · iq: banco de preguntas de entrevista propio · notes · qa · assignment: material de estudio */
+export type DocKind = 'notes' | 'qa' | 'assignment' | 'cv' | 'job' | 'iq';
+export interface DocMeta { id: string; title: string; subject: string; kind: DocKind; addedAt: number; words: number }
+export interface PrepDoc extends DocMeta { text: string }
+
+export type Level = 1 | 2 | 3;                       // básico · intermedio · avanzado
+export type Cat = 'intro' | 'behavioral' | 'situational' | 'thinking' | 'closing' | 'docs' | 'custom';
+export interface Question {
+  id: string; level: Level; cat: Cat;
+  src: 'bank' | 'docs' | 'custom';
+  text: string;                  // la pregunta, en el idioma de práctica
+  tip: string;                   // qué evalúa quien entrevista (idioma de la interfaz)
+  outline: string;               // estructura de una buena respuesta (o tu respuesta modelo, si la diste)
+  keys: string[];                // ideas que una buena respuesta suele tocar: "english|español|otra raíz"
+  star: boolean;                 // pregunta de comportamiento: se evalúa con el método STAR
+  from?: string;                 // documento del que sale (preguntas generadas o propias)
+}
+export interface Check { id: string; ok: boolean; points: number; max: number; msg: string }
+export interface Feedback {
+  score: number; words: number; sentences: number; numbers: number;
+  checks: Check[];
+  hits: string[]; misses: string[];      // ideas tocadas y por tocar
+  hedges: string[];
+  star?: { s: boolean; t: boolean; a: boolean; r: boolean };
+}
+export interface Attempt { t: number; qid: string; level: Level; cat: Cat; score: number; grade: 0 | 1 | 2 | 3 }
+export interface InterviewStats {
+  due: number; fresh: number; total: number; answered: number; streak: number;
+  byLevel: Record<string, { n: number; avg: number }>;
+  byCat: Record<string, { n: number; avg: number }>;
+  recent: number[];
+}
+export interface SkillHit { name: string; n: number }
+export interface GapReport { matched: SkillHit[]; missing: SkillHit[]; extra: string[]; keywords: { have: string[]; lack: string[] } }
+
+export interface Card {
+  id: string; type: 'def' | 'cloze' | 'qa' | 'topic';
+  front: string; back: string;
+  short?: string;                // respuesta corta (para los cuestionarios)
+  hint?: string;
+  docId: string; doc: string; subject: string; section: string;
+  status?: 'new' | 'due' | 'later';
+}
+export interface QuizItem { id: string; cardId: string; kind: 'def' | 'cloze'; prompt: string; options: string[]; answer: number; source: string; explain: string }
+export interface Passage { docId: string; doc: string; subject: string; heading: string; snippet: string; text: string; score: number }
+export interface AssignItem { n: string; text: string; verb: string; shape: string[]; ideas: string[]; passages: Passage[] }
+export interface Coverage { hit: string[]; miss: string[]; pct: number; words: number }
+export interface StudyStats { due: number; fresh: number; total: number; subjects: string[] }
+
 export interface EngineStatus {
   whisperBinary: boolean;
   whisperBackend?: string;

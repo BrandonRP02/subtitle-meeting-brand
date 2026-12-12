@@ -2,6 +2,8 @@
 // devuelve "Iniciar reunión" con la interfaz en español y el propio texto en inglés si no. Las variables van entre llaves:
 // T('In {n} min: {title}', { n: 5, title }). Lo usan el proceso principal y la interfaz (cada uno fija su idioma).
 
+import { PREP_ES } from './i18n-prep';
+
 export type Lang = 'en' | 'es';
 let lang: Lang = 'en';
 
@@ -19,6 +21,7 @@ export function T(en: string, vars?: Record<string, string | number>): string {
 export const hasSpanish = (en: string) => en in ES;
 
 export const ES: Record<string, string> = {
+  ...PREP_ES,
   // ---------- Ventana y navegación ----------
   'Keep on top': 'Mantener siempre visible',
   'Mini mode (Ctrl+Shift+M)': 'Modo mini (Ctrl+Shift+M)',

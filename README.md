@@ -83,6 +83,15 @@ A desktop app in the spirit of Fireflies, but it **runs as a native Windows app*
 - **Windows notification** a few minutes before, with **what was left pending** from earlier meetings on the same topic.
 - Handles time zones (including the Windows zone names Outlook uses) and recurring events (daily/weekly/monthly/yearly `RRULE`, `EXDATE`, moved instances).
 
+### Interview prep and study (no AI)
+Two tabs that work **offline, with no AI and no account**: the engine is a hand-written question bank, rules and your own documents.
+- **Interview › Practice:** 34 bilingual questions from **basic to advanced** (about you, behavioral/STAR, situational, problem solving, closing), each with what the interviewer is looking for and the structure of a strong answer. Choose the level, the type, how many questions, and the language you practice in (independent of the interface language). *Full interview* goes from basic to advanced.
+- **Answer checker:** you write your answer (the way you would say it out loud) and a **rule-based checklist** scores it: STAR cues (situation, task, action, result), figures and results, key ideas of the question, filler words and hedging, "I" vs "we", length and structure. It checks the **form**, not whether your content is true or good, and says so.
+- **Spaced repetition:** you rate each question (again / hard / good / easy) and it comes back sooner or later (SM-2 style). Daily streak and per-level and per-type averages under **Progress**.
+- **Your documents:** paste or import (`.txt`, `.md`, `.docx`) your **CV** and the **job posting**: it generates questions from them (experience in what they ask for, gaps, figures from your CV) and compares the skills they ask for with those on your CV. You can also load **your own question bank** (`Q:` / `A:`, with an optional `[basic]` / `[intermediate]` / `[advanced]` level).
+- **Study:** paste or import your notes, Q&A pairs and assignments, grouped by subject. From them it builds **flashcards** (definitions, fill-in-the-blank, topics to explain, your own Q&A), **multiple-choice quizzes**, **search in your notes** (BM25 with highlighting) and an **assignment breakdown**: for each question, how to structure the answer, the ideas from *your* notes to cover and where to find them, plus a check of your draft against those ideas. It points you to your own material; it doesn't write the answer for you.
+- Everything is stored locally in `%APPDATA%\Subtitle Copilot\data`.
+
 ### Privacy and quota with Gemini
 - **Reversible redaction:** emails, phone numbers, long numbers (accounts, cards, IDs), links with tokens, words you choose and, optionally, participant names are replaced with placeholders (`[EMAIL_1]`, `[DATO_2]`…) **before they leave your PC**. The reply comes back with those placeholders and the app puts the real data back: you see it, Google doesn't.
 - **Daily quota counter** (requests and tokens, reset at midnight Pacific time like the free tier), with a warning at 80 % of the limit you set.
@@ -139,7 +148,7 @@ flowchart LR
 | Cloud AI | Google Gemini API (`streamGenerateContent`, SSE, `responseJsonSchema`, `thinkingLevel: MINIMAL`) |
 | Local AI | Ollama + `llama3.2:3b` (fallback, or the main provider when offline) |
 | Installer | electron-builder (NSIS) + electron-updater (GitHub Releases) |
-| Tests | `node --test` (32 tests: segmenter, voiceprint, glossary, turns, privacy, calendar, search, export, translations) + GitHub Actions |
+| Tests | `node --test` (71 tests: segmenter, voiceprint, glossary, turns, privacy, calendar, search, export, translations, interview checker, study engine, interview and study IPC) + GitHub Actions |
 
 ## Requirements
 
@@ -262,9 +271,19 @@ src/
 │  ├─ updater.ts        Automatic updates (GitHub Releases)
 │  ├─ usage.ts          Daily Gemini quota counter
 │  ├─ store.ts          Settings, meetings and encrypted secrets (DPAPI) / .env
+│  ├─ questions.ts      Interview question bank (EN/ES) and picking by level, type and due date
+│  ├─ answer.ts         Rule-based answer checker (STAR, figures, key ideas, fillers, length)
+│  ├─ srs.ts            Spaced repetition (SM-2 style)
+│  ├─ docs.ts           Sections, Q/A pairs, skills and CV-vs-job gap, questions from your documents
+│  ├─ study.ts          Flashcards, quizzes, search in your notes, assignment breakdown
+│  ├─ extract.ts        Text from .txt/.md/.docx (minimal ZIP reader, no dependencies)
+│  ├─ progress.ts       Attempt history, streak and statistics
+│  ├─ prep-store.ts     Document library and progress on disk
+│  ├─ prep-ipc.ts       IPC channels for the Interview and Study tabs
 │  └─ preload.ts        Secure bridge with a channel allowlist
 └─ renderer/            UI (isolated browser)
    ├─ app.ts            Screens, suggestions, meetings, settings
+   ├─ prep.ts           Interview and Study tabs
    ├─ capture.ts        System audio and microphone capture
    ├─ segmenter.ts      Voice detector and sentence segmentation
    ├─ overlay.ts        Floating captions
@@ -282,6 +301,8 @@ scripts/                setup (engine download), tests, icons and post-packaging
 - **Participant identification** is a lightweight method (average voiceprint, no neural networks): it separates clearly different voices well (e.g. low and high), but two very similar voices may end up as the same person, and if two people talk over each other without a pause the sentence goes to one of them. You can fix the names afterwards.
 - The calendar is read through its **iCal link** (read-only). Very complex recurrences (e.g. "the second Tuesday of every month") are approximated.
 - **Notion** export needs your own integration; **email** opens a draft with the summary (`mailto:` links have a length limit, so the transcript doesn't fit).
+- **Interview and Study run on rules, not AI:** the checker judges the form of an answer (structure, figures, key ideas, wording), not its truth or quality, and flashcards and quizzes are only as good as the notes you give them (definitions written as «X is…», «X: …» or full sentences work best). **PDF files aren't read yet**: copy the text and paste it, or save the document as `.docx`/`.txt`.
+- Study tools are for learning from **your own material** and for breaking down assignments; don't use them where your school or exam rules forbid outside help.
 - The installer **isn't signed** with a paid certificate, so SmartScreen may warn the first time.
 - The blurred background on Windows 10 is a **simulated capture** that refreshes when the window moves or gains focus, not in real time.
 

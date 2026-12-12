@@ -10,6 +10,10 @@ const INVOKE = new Set([
   'calendar:setUrl', 'calendar:status', 'calendar:upcoming',
   'usage:get', 'setup:state', 'setup:run', 'update:get', 'update:install', 'update:open', 'fullscreen:get',
   'win:state', 'win:minimize', 'win:maximize', 'win:bounds', 'win:setBounds', 'win:close', 'win:mini', 'win:pin', 'backdrop:get',
+  // entrevistas y estudio
+  'prep:docs:list', 'prep:docs:get', 'prep:docs:add', 'prep:docs:delete', 'prep:docs:import',
+  'prep:iv:gap', 'prep:iv:state', 'prep:iv:start', 'prep:iv:evaluate', 'prep:iv:grade',
+  'prep:st:stats', 'prep:st:cards', 'prep:st:grade', 'prep:st:quiz', 'prep:st:quizResult', 'prep:st:ask', 'prep:st:assign', 'prep:st:check', 'prep:reset',
 ]);
 const EVENTS = new Set([
   'caption', 'suggestions', 'error', 'notice', 'settings', 'mini', 'pin', 'bounds', 'backdrop', 'brief', 'summary-status',

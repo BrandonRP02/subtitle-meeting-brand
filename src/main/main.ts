@@ -21,6 +21,7 @@ import { askContext, chunkMeetings, recentChunks, search } from './search';
 import { exportEmail, exportMarkdown, exportNotion, exportPdf } from './export';
 import { CPU_MODEL, GPU_MODEL, hasNvidia, runSetup, VAD_MODEL } from './setup';
 import { installUpdate, startUpdater, type UpdateInfo } from './updater';
+import { registerPrepIpc } from './prep-ipc';
 import { getLang, locale, setLang, T } from '../i18n';
 
 let win: BrowserWindow | null = null;
@@ -601,6 +602,7 @@ async function summarizeMeeting(id: string): Promise<string | null> {
 
 // ---------- IPC ----------
 function registerIpc() {
+  registerPrepIpc(() => win); // entrevistas y estudio: motores locales, sin IA
   ipcMain.handle('settings:get', () => settings);
   ipcMain.handle('settings:set', (_, s: Settings) => {
     if (s.uiLang !== getLang()) geminiCheck = null; // el estado de la clave se vuelve a describir en el nuevo idioma

@@ -14,7 +14,7 @@ export const resPath = (...p: string[]) => {
   return join(app.isPackaged ? downloadDir() : bundledRes(), ...p);
 };
 
-const dataDir = () => {
+export const dataDir = () => {
   const d = join(app.getPath('userData'), 'data');
   mkdirSync(join(d, 'meetings'), { recursive: true });
   return d;

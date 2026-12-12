@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **New Interview tab (no AI):** practice with 34 bilingual questions from basic to advanced (about you, behavioral/STAR, situational, problem solving, closing). A rule-based checker scores each answer on STAR cues, figures, key ideas, filler words and length, and says what to add; spaced repetition brings back what you rated *Again* or *Hard*; a *Progress* view shows your streak and your average by level and type.
+- **Your documents for interviews:** add your CV and a job posting (paste, or import `.txt`, `.md`, `.docx`) to get generated questions and a skills comparison, or load your own `Q:` / `A:` question bank.
+- **New Study tab (no AI):** turn your notes into flashcards (spaced repetition) and multiple-choice quizzes, search them (*Ask my notes*), and break down an assignment: structure of the answer, ideas from your notes and where to find them, plus a check of your draft against those ideas.
+- Practice language is independent of the interface language; everything is stored locally and works offline.
+- Search refactored so the BM25 ranking is reusable (no change in behavior).
+- 39 new tests (71 in total): the interview checker, spaced repetition, study engine, progress and the whole library → practice → review flow through the IPC channels, plus the check that every new text has its Spanish translation.
+
 ## v0.3.1
 
 **Download:** `Subtitle-Copilot-Setup-0.3.1.exe`. If you already have v0.3.0 installed, the app offers the update on its own.

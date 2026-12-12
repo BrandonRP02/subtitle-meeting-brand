@@ -21,10 +21,36 @@ const STOP = new Set(('el la los las un una unos unas de del al que y o en por p
   'esta este esto estos estas eso esa ese hay muy mas pero como cuando donde quien que cual sobre entre hasta desde ya no si ' +
   'the a an of to in on for and or is are was were be it this that with as at by from we you i he she they what who how').split(' '));
 
-const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+export const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 /** Términos de búsqueda: raíces de 5 letras (o la palabra entera si es corta), sin palabras vacías. */
 export const terms = (s: string) =>
   norm(s).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 2 && !STOP.has(w)).map((w) => (w.length > 5 ? w.slice(0, 5) : w));
+/** Raíz de una sola palabra (la misma que usa la búsqueda); '' si es una palabra vacía. */
+export const stem = (w: string) => terms(w)[0] ?? '';
+/** ¿Es una palabra vacía (artículo, preposición…)? */
+export const isStop = (w: string) => STOP.has(norm(w));
+
+/** Puntuación BM25 de cada documento (lista de términos) frente a la consulta (lista de términos únicos). */
+export function bm25(docs: string[][], q: string[]): number[] {
+  const N = docs.length;
+  const out: number[] = new Array(N).fill(0);
+  if (!N || !q.length) return out;
+  const avg = docs.reduce((a, d) => a + d.length, 0) / N || 1;
+  const df = new Map<string, number>();
+  for (const d of docs) for (const t of new Set(d)) df.set(t, (df.get(t) ?? 0) + 1);
+  const k1 = 1.4, b = 0.7;
+  docs.forEach((d, i) => {
+    let score = 0;
+    for (const t of q) {
+      const tf = d.filter((x) => x === t).length;
+      if (!tf) continue;
+      const idf = Math.log(1 + (N - (df.get(t) ?? 0) + 0.5) / ((df.get(t) ?? 0) + 0.5));
+      score += (idf * tf * (k1 + 1)) / (tf + k1 * (1 - b + (b * d.length) / avg));
+    }
+    out[i] = score;
+  });
+  return out;
+}
 
 /** Divide las reuniones en fragmentos: bloques de ~6 intervenciones, el resumen por secciones y la memoria. */
 export function chunkMeetings(meetings: Meeting[]): Chunk[] {
@@ -57,20 +83,9 @@ function snippet(text: string, q: string[]): string {
 export function search(chunks: Chunk[], query: string, max = 20): Hit[] {
   const q = [...new Set(terms(query))];
   if (!q.length || !chunks.length) return [];
-  const docs = chunks.map((c) => terms(c.text));
-  const avg = docs.reduce((a, d) => a + d.length, 0) / docs.length;
-  const df = new Map<string, number>();
-  for (const d of docs) for (const t of new Set(d)) df.set(t, (df.get(t) ?? 0) + 1);
-  const N = docs.length, k1 = 1.4, b = 0.7;
   const hits: Hit[] = [];
-  docs.forEach((d, i) => {
-    let score = 0;
-    for (const t of q) {
-      const tf = d.filter((x) => x === t).length;
-      if (!tf) continue;
-      const idf = Math.log(1 + (N - (df.get(t) ?? 0) + 0.5) / ((df.get(t) ?? 0) + 0.5));
-      score += (idf * tf * (k1 + 1)) / (tf + k1 * (1 - b + (b * d.length) / avg));
-    }
+  bm25(chunks.map((c) => terms(c.text)), q).forEach((s, i) => {
+    let score = s;
     if (score <= 0) return;
     const c = chunks[i];
     if (c.kind !== 'transcript') score *= 1.25;
