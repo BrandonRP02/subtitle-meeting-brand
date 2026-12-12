@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.4.0
+
+**Download:** `Subtitle-Copilot-Setup-0.4.0.exe`. If you already have v0.3.x installed, the app offers the update on its own. Your settings carry over: if you used the local AI (Ollama), the app switches to Google Gemini and asks for an API key.
 
 - **Bring your own AI provider:** besides Google Gemini you can now use **Anthropic Claude, OpenAI, Groq, OpenRouter, Mistral, DeepSeek, xAI Grok, Together AI and Cerebras**. Choose the provider and model in *Settings › Artificial intelligence*; every provider keeps its own key (stored encrypted), the key is checked when you save it and the models of your account are listed. Existing settings move to Gemini automatically.
 - **Removed the local AI (Ollama):** there is no local fallback or local provider any more, and the setup step and the `ollama` dependency are gone. Speech-to-text (Whisper) still runs on your PC.
