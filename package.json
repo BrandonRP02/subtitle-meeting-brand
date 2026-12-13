@@ -1,7 +1,7 @@
 {
   "name": "subtitle-copilot",
   "productName": "Subtitle Copilot",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Meeting copilot for Windows: live English/Spanish captions, reply suggestions and summaries with memory across calls. Bring your own AI key (Gemini, Claude, OpenAI, Groq and more). Also includes offline interview, study, teaching and meeting-coach tools.",
   "author": "BrandonRP02",
   "license": "MIT",

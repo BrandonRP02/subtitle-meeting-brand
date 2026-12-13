@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.4
 
 - **Switching between English and Spanish now changes everything.** The Interview, Study, Teach and Coach tabs used to keep what they had already drawn in the old language (the question you were practicing, its "How to answer" help, flashcards, the quiz, the lesson plan, the meeting agenda…). Now all of it follows the language you pick, without losing your place: a practice in progress keeps what you typed, the timer and the questions already answered, and the same questions are shown again in the new language (the "Language of the questions" setting is respected); the lesson plan and the agenda are rebuilt in the new language and the text you wrote to rehearse stays.
 
