@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.5.0
+
+- **A cleaner, minimalist look across the whole app.** Flat surfaces, one accent colour, thin borders and normal-sized text instead of the glass effects, glowing gradients and the extra 14% zoom. Live, Meetings and Settings keep their layout with the new style.
+- **Interview, Study, Teach and Coach are now conversations.** Each tab is a chat: the assistant asks the question, shows the flashcard, the quiz, the lesson plan or the agenda as a message, and you answer in the box at the bottom (Enter to send, Shift+Enter for a new line). Quick-action buttons sit above the box, and the options and your documents live in a side panel you can hide (it floats over the chat in narrow windows). Everything still runs offline, without AI.
+  - Interview: answer each question in the chat and get the score, the checklist and the structure of a strong answer as a reply; rate it with the buttons or the keys 1–4. Type «start», «progress» or «compare», or paste a CV or a job posting to save it.
+  - Study: ask your notes anything in the chat; flashcards flip with Enter (type what you remember first if you like) and are rated with 1–4; the quiz accepts A–D; paste an assignment to break it down.
+  - Teach: type a topic from your notes to get a lesson plan, then explain it in the chat to check it against your notes.
+  - Coach: write the goal of your next meeting (topics on new lines or after a colon) to get a timed agenda; your habits and the rehearsals are one click away.
+- **Language fixes.** Switching between English and Spanish repaints every message of the four chats, including the feedback on an answer (the key ideas used to stay in the previous language). The tabs no longer open in English for a moment when the app is in Spanish, the open meeting is redrawn in the new language, "1 days" now reads "1 day", the Coach tab is called "Entrenador" in Spanish and the tip about the Live tab uses its Spanish name.
+
+### Español
+
+- **Un aspecto más limpio y minimalista en toda la app.** Superficies planas, un solo color de acento, bordes finos y texto de tamaño normal en lugar de los efectos de cristal, los degradados brillantes y el zoom extra del 14 %. En vivo, Reuniones y Ajustes conservan su distribución con el estilo nuevo.
+- **Entrevista, Estudio, Enseñar y Coach ahora son conversaciones.** Cada pestaña es un chat: el asistente hace la pregunta y muestra la tarjeta, el cuestionario, el plan de clase o la agenda como un mensaje, y tú respondes en la caja de abajo (Intro para enviar, Mayús+Intro para una línea nueva). Encima de la caja hay botones de acción rápida, y las opciones y tus documentos están en un panel lateral que puedes ocultar (en ventanas estrechas flota sobre el chat). Todo sigue funcionando sin conexión y sin IA.
+  - Entrevista: responde cada pregunta en el chat y recibe como respuesta la nota, la lista de comprobación y la estructura de una buena respuesta; valórala con los botones o con las teclas 1–4. Escribe «empezar», «progreso» o «comparar», o pega un CV o una oferta para guardarlo.
+  - Estudio: pregunta lo que quieras a tus apuntes en el chat; las tarjetas se giran con Intro (si quieres, escribe antes lo que recuerdes) y se valoran con 1–4; el cuestionario acepta A–D; pega una tarea para desglosarla.
+  - Enseñar: escribe un tema de tus apuntes para recibir un plan de clase y luego explícalo en el chat para compararlo con tus apuntes.
+  - Coach: escribe el objetivo de tu próxima reunión (los temas en líneas nuevas o tras dos puntos) para recibir una agenda con tiempos; tus hábitos y los ensayos están a un clic.
+- **Arreglos de idioma.** Al cambiar entre inglés y español se repintan todos los mensajes de los cuatro chats, también la valoración de una respuesta (las ideas clave se quedaban en el idioma anterior). Las pestañas ya no se abren un momento en inglés con la app en español, la reunión abierta se vuelve a pintar en el idioma nuevo, «1 días» ahora dice «1 día», la pestaña Coach se llama «Entrenador» en español y el consejo sobre la pestaña En vivo usa su nombre en español.
+
 ## v0.4.4
 
 - **Switching between English and Spanish now changes everything.** The Interview, Study, Teach and Coach tabs used to keep what they had already drawn in the old language (the question you were practicing, its "How to answer" help, flashcards, the quiz, the lesson plan, the meeting agenda…). Now all of it follows the language you pick, without losing your place: a practice in progress keeps what you typed, the timer and the questions already answered, and the same questions are shown again in the new language (the "Language of the questions" setting is respected); the lesson plan and the agenda are rebuilt in the new language and the text you wrote to rehearse stays.

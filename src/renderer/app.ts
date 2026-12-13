@@ -2,7 +2,7 @@ import { PROVIDERS, providerInfo, type CaptionEvent, type EngineStatus, type Key
 import { Capture } from './capture';
 import { getLang, T } from '../i18n';
 import { cacheLang, cachedLang, localizeStatic } from './i18n-dom';
-import './prep';   // pestañas Entrevista y Estudio
+import { initPrep } from './prep';   // pestañas Entrevista, Estudio, Enseñar y Coach (conversaciones)
 
 declare global { interface Window { api: { invoke(c: string, ...a: unknown[]): Promise<any>; on(c: string, cb: (p: any) => void): () => void } } }
 const api = window.api;
@@ -10,6 +10,7 @@ const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 // Idioma de la interfaz: el de la última vez al instante; el de los ajustes en cuanto llegan (más abajo)
 localizeStatic(cachedLang());
+initPrep();        // ya con el idioma puesto: los primeros mensajes salen en el idioma correcto
 /** Nombre visible de quien habla: "You", el nombre que le pusiste o "Person N". */
 const whoName = (source: string, speaker: number | undefined, names: Record<string, string> | undefined) =>
   source === 'me' ? T('You') : speaker ? names?.[speaker] || T('Person {n}', { n: speaker }) : T('Other person');
@@ -777,7 +778,8 @@ function applyLang(lang: string | undefined) {
   renderCalendar();
   void api.invoke('settings:get').then((s: Settings) => providerTexts(s.llmProvider));
   void refreshEngine();
-  if ($('tab-meetings').classList.contains('active')) void loadMeetings();
-  else if (!selectedId) $('meeting-detail').innerHTML = `<div class="empty"><p>${esc(T('Select a meeting'))}</p></div>`;
+  if ($('tab-meetings').classList.contains('active') || selectedId) void loadMeetings();   // también la reunión abierta, aunque estés en otra pestaña
+  else $('meeting-detail').innerHTML = `<div class="empty"><p>${esc(T('Select a meeting'))}</p></div>`;
   void loadSettings();
+  window.dispatchEvent(new Event('langchange'));   // las conversaciones de Entrevista, Estudio, Enseñar y Coach se repintan
 }
