@@ -39,10 +39,10 @@ It also includes four tabs for **interviews, studying, teaching and meeting skil
 
 | Ask your meetings | Interview prep: your CV against a job posting |
 |:---:|:---:|
-| <img src="docs/img/ask.png" alt="Answer to «What did I promise Laura about the demo?» citing the meetings it came from" width="430" /> | <img src="docs/img/interview-docs.png" alt="Skills a job posting asks for, compared with the ones on a CV" width="430" /> |
+| <img src="docs/img/ask.png" alt="Answer to «What did I promise Laura about the demo?» citing the meetings it came from" width="430" /> | <img src="docs/img/interview-docs.png" alt="Interview chat: the skills a job posting asks for, compared with the ones on a CV, with the documents in the side panel" width="430" /> |
 
 <p align="center">
-  <img src="docs/img/interview.png" alt="Interview practice: a question generated from a job posting, a written answer and its checklist score" width="760" />
+  <img src="docs/img/interview.png" alt="Interview chat: a question generated from a job posting, the answer typed in the chat and the checklist score as a reply" width="760" />
 </p>
 
 <p align="center">
