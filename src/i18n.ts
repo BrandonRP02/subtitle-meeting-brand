@@ -20,6 +20,56 @@ export function T(en: string, vars?: Record<string, string | number>): string {
 /** ¿Hay traducción para este texto? (lo usa la prueba que comprueba que no falte ninguna). */
 export const hasSpanish = (en: string) => en in ES;
 
+// ---------- Traducir lo que ya está pintado ----------
+// Al cambiar el idioma, lo que la interfaz pintó antes (tarjetas, chips, botones, mensajes…) sigue en el idioma anterior.
+// translateRendered() devuelve ese mismo texto en el idioma nuevo si es una frase del diccionario (también con huecos {n}),
+// o null si no lo es (contenido del usuario, números…). Sirve en los dos sentidos: inglés → español y español → inglés.
+interface Tpl { re: RegExp; fill: (m: RegExpExecArray) => string }
+const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+let back: Map<string, string> | null = null;       // español → inglés (solo las que no son ambiguas)
+let templates: { es: Tpl[]; en: Tpl[] } | null = null;
+
+function compile(src: string, dst: string): Tpl {
+  const names: string[] = [];
+  const re = new RegExp('^' + src.split(/\{(\w+)\}/).map((p, i) => (i % 2 ? (names.push(p), '(.+?)') : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('') + '$', 's');
+  return { re, fill: (m) => dst.replace(/\{(\w+)\}/g, (x, k: string) => { const i = names.indexOf(k); return i < 0 ? x : m[i + 1]; }) };
+}
+
+function buildRendered() {
+  back = new Map();
+  const ambiguous = new Set<string>();
+  const es: [number, Tpl][] = [], en: [number, Tpl][] = [];
+  for (const [k, v] of Object.entries(ES)) {
+    if (k.includes('<') || v.includes('<')) continue;                    // frases con HTML: se pintan enteras, no por nodos de texto
+    if (/\{\w+\}/.test(k)) {
+      const w = k.replace(/\{\w+\}/g, '').trim().length;                  // más texto fijo = más específica: se prueba antes
+      if (w < 3) continue;                                                // «{n}» casi solo: encajaría con cualquier cosa
+      es.push([w, compile(squash(k), squash(v))]);
+      if (/\{\w+\}/.test(v)) en.push([v.replace(/\{\w+\}/g, '').length, compile(squash(v), squash(k))]);
+    } else {
+      const sv = squash(v);
+      if (back.has(sv) && back.get(sv) !== squash(k)) ambiguous.add(sv); else back.set(sv, squash(k));
+    }
+  }
+  for (const a of ambiguous) back.delete(a);
+  const sorted = (a: [number, Tpl][]) => a.sort((x, y) => y[0] - x[0]).map((x) => x[1]);
+  templates = { es: sorted(es), en: sorted(en) };
+}
+
+export function translateRendered(text: string, to: Lang): string | null {
+  const t = squash(text);
+  if (!t || !/\p{L}/u.test(t)) return null;
+  if (!back || !templates) buildRendered();
+  const exact = to === 'es' ? (own(ES, t) ? squash(ES[t]) : undefined) : back!.get(t);
+  if (exact !== undefined) return exact === t ? null : exact;
+  for (const x of templates![to]) {
+    const m = x.re.exec(t);
+    if (m) { const r = x.fill(m); return r === t ? null : r; }
+  }
+  return null;
+}
+
 export const ES: Record<string, string> = {
   ...PREP_ES,
   // ---------- Ventana y navegación ----------

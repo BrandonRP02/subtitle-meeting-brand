@@ -203,6 +203,7 @@ export interface Question {
   keys: string[];                // ideas que una buena respuesta suele tocar: "english|español|otra raíz"
   star: boolean;                 // pregunta de comportamiento: se evalúa con el método STAR
   from?: string;                 // documento del que sale (preguntas generadas o propias)
+  ref?: string;                  // clave que no depende del idioma (preguntas generadas): sirve para volver a pedirla en el otro idioma
 }
 export interface Check { id: string; ok: boolean; points: number; max: number; msg: string }
 export interface Feedback {

@@ -123,6 +123,19 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null) {
     while (session.size > SESSION_MAX) session.delete(session.keys().next().value as string);
     return { questions, stats: interviewStats(state.history, state.srs, pool) };
   });
+  // Cambio de idioma a mitad de una práctica: las mismas preguntas, con su texto, consejo y estructura en el idioma nuevo (null: no hay equivalente)
+  ipcMain.handle('prep:iv:relang', (_, o: { ids?: unknown; lang?: unknown }): ({ q: Question } | null)[] => {
+    const pool = buildPool(practiceLang(o?.lang));
+    const byId = new Map(pool.map((q) => [q.id, q] as const));
+    const byRef = new Map(pool.filter((q) => q.ref).map((q) => [q.ref as string, q] as const));
+    const ids = Array.isArray(o?.ids) ? o.ids.slice(0, 40).map((x) => str(x, 40)) : [];
+    return ids.map((id) => {
+      const q = byId.get(id) ?? byRef.get(session.get(id)?.ref ?? '');
+      if (!q) return null;
+      session.delete(q.id); session.set(q.id, q);
+      return { q };
+    });
+  });
   ipcMain.handle('prep:iv:evaluate', (_, o: { id: string; answer: string }): { feedback: Feedback; grade: Grade } => {
     const q = session.get(str(o?.id, 40));
     if (!q) throw new Error(T('Start a practice first.'));

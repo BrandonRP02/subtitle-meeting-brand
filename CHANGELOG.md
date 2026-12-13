@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Switching between English and Spanish now changes everything.** The Interview, Study, Teach and Coach tabs used to keep what they had already drawn in the old language (the question you were practicing, its "How to answer" help, flashcards, the quiz, the lesson plan, the meeting agenda…). Now all of it follows the language you pick, without losing your place: a practice in progress keeps what you typed, the timer and the questions already answered, and the same questions are shown again in the new language (the "Language of the questions" setting is respected); the lesson plan and the agenda are rebuilt in the new language and the text you wrote to rehearse stays.
+
+### Español
+
+- **Cambiar entre inglés y español ahora cambia todo.** Las pestañas Entrevista, Estudio, Enseñar y Coach dejaban en el idioma anterior lo que ya habían dibujado (la pregunta que estabas practicando, su ayuda «Cómo responder», las tarjetas, el cuestionario, el plan de clase, la agenda de la reunión…). Ahora todo sigue el idioma que elijas, sin perder tu sitio: una práctica en curso conserva lo que escribiste, el cronómetro y las preguntas ya respondidas, y las mismas preguntas se muestran de nuevo en el idioma nuevo (se respeta el ajuste «Idioma de las preguntas»); el plan de clase y la agenda se rehacen en el idioma nuevo y el texto que escribiste para ensayar se queda.
+
 ## v0.4.3
 
 - **What's new, right in the app.** Every time an update arrives, a card lists what is new and what improved (it reads the release notes) with "Restart and update" and "Later". It appears on its own once per version, never on top of a live meeting (it waits until you stop), and the button in the title bar opens it again. After the app restarts on the new version, the same list is shown once more ("Updated to version…"). It is part of this version, so it shows for the update that comes after it.

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { app, dialog, handlers } from './stubs/electron';   // es el mismo módulo que recibe «electron» gracias al alias de esbuild
 import { registerPrepIpc } from '../src/main/prep-ipc';
+import { setLang } from '../src/i18n';
 
 const dir = mkdtempSync(join(tmpdir(), 'prep-ipc-'));
 app.dir = dir;
@@ -209,4 +210,56 @@ test('reuniones: hábitos desde las reuniones guardadas, agenda y práctica de s
   assert.ok(p.questions.every((q: { cat: string }) => q.cat === 'meeting'));
   const fb = await call('prep:iv:evaluate', { id: p.questions[0].id, answer: 'First I thank everybody, then I state the goal of the meeting in one sentence, the agenda and the time we have, and who takes notes.' });
   assert.ok(fb.feedback.score > 40, `score ${fb.feedback.score}`);
+});
+
+test('cambio de idioma a mitad de una práctica: las mismas preguntas en el idioma nuevo (banco, generadas y con idioma fijo)', async () => {
+  setLang('en');
+  try {
+    await call('prep:docs:add', { kind: 'job', title: 'Backend Engineer', text: JOB });
+    await call('prep:docs:add', { kind: 'cv', title: 'Jane CV', text: CV });
+    const docs = (await call('prep:iv:start', { level: 'all', cat: 'docs', count: 10, lang: 'auto' })).questions;
+    const bank = (await call('prep:iv:start', { level: 'all', cat: 'intro', count: 4, lang: 'auto' })).questions;
+    const before = [...docs, ...bank];
+    assert.ok(docs.length >= 3 && bank.length === 4);
+    assert.ok(docs.every((q: { ref?: string }) => !!q.ref));
+    setLang('es');
+    const ids = before.map((q: { id: string }) => q.id);
+    const r = await call('prep:iv:relang', { ids, lang: 'auto' });
+    assert.equal(r.length, ids.length);
+    r.forEach((x: { q: { id: string; cat: string; level: number; text: string; tip: string; outline: string; ref?: string } } | null, i: number) => {
+      assert.ok(x, `pregunta ${ids[i]} sin equivalente`);
+      assert.equal(x.q.cat, before[i].cat);
+      assert.equal(x.q.level, before[i].level);
+      assert.notEqual(x.q.text, before[i].text);                       // el texto cambió de idioma
+      assert.notEqual(x.q.tip, before[i].tip);
+      assert.notEqual(x.q.outline, before[i].outline);
+      if (before[i].src === 'bank') assert.equal(x.q.id, ids[i]);      // las del banco conservan el id
+      else { assert.notEqual(x.q.id, ids[i]); assert.equal(x.q.ref, before[i].ref); }
+    });
+    // Evaluar y puntuar con el id nuevo funciona (la sesión se actualizó)
+    const q0 = r[0].q;
+    const ev = await call('prep:iv:evaluate', { id: q0.id, answer: 'Trabajé en un equipo de cuatro personas y reduje el tiempo de respuesta un 40% en dos meses.' });
+    assert.ok(ev.feedback.checks.length > 1);
+    // Con el idioma de las preguntas fijado en inglés, el texto sigue en inglés y solo los consejos pasan a español
+    const fixed = await call('prep:iv:relang', { ids: bank.map((q: { id: string }) => q.id), lang: 'en' });
+    fixed.forEach((x: { q: { text: string; tip: string } }, i: number) => { assert.equal(x.q.text, bank[i].text); assert.notEqual(x.q.tip, bank[i].tip); });
+    // Lo desconocido o raro: null, sin fallar
+    assert.deepEqual(await call('prep:iv:relang', { ids: ['nope', 7, null], lang: 'auto' }), [null, null, null]);
+    assert.deepEqual(await call('prep:iv:relang', {}), []);
+    // Agenda y plan de clase se piden otra vez y salen en el idioma nuevo
+    const notes = await call('prep:docs:add', { kind: 'notes', title: 'Cell biology', subject: 'Idioma', text: NOTES });
+    try {
+      const ag = { goal: 'Decide the launch date', topics: ['Budget', 'Risks'], minutes: 30, kind: 'decision', lang: 'auto' };
+      const pl = { subject: 'Idioma', minutes: 45, audience: 'general' };
+      setLang('en');
+      const agEn = await call('prep:coach:agenda', ag), plEn = await call('prep:teach:plan', pl);
+      setLang('es');
+      const agEs = await call('prep:coach:agenda', ag), plEs = await call('prep:teach:plan', pl);
+      assert.notEqual(agEs.plan.opening[0], agEn.plan.opening[0]);
+      assert.notEqual(agEs.plan.items[0].title, agEn.plan.items[0].title);
+      assert.notEqual(agEs.plan.closing[0], agEn.plan.closing[0]);
+      assert.notEqual(plEs.plan.steps[0].phase, plEn.plan.steps[0].phase);
+      assert.notEqual(plEs.markdown, plEn.markdown);
+    } finally { await call('prep:docs:delete', notes.id); }
+  } finally { setLang('en'); }
 });

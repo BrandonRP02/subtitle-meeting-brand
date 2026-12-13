@@ -12,7 +12,7 @@ const INVOKE = new Set([
   'win:state', 'win:minimize', 'win:maximize', 'win:bounds', 'win:setBounds', 'win:close', 'win:mini', 'win:pin', 'backdrop:get',
   // entrevistas y estudio
   'prep:docs:list', 'prep:docs:get', 'prep:docs:add', 'prep:docs:delete', 'prep:docs:import', 'prep:docs:importData',
-  'prep:iv:gap', 'prep:iv:state', 'prep:iv:start', 'prep:iv:evaluate', 'prep:iv:grade',
+  'prep:iv:gap', 'prep:iv:state', 'prep:iv:start', 'prep:iv:evaluate', 'prep:iv:grade', 'prep:iv:relang',
   'prep:st:stats', 'prep:st:cards', 'prep:st:grade', 'prep:st:quiz', 'prep:st:quizResult', 'prep:st:ask', 'prep:st:assign', 'prep:st:check', 'prep:reset',
   'prep:teach:topics', 'prep:teach:plan', 'prep:teach:save', 'prep:coach:overview', 'prep:coach:agenda', 'prep:coach:save',
 ]);

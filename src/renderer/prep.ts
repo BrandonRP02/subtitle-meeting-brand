@@ -1,7 +1,8 @@
 // Pestañas «Interview», «Study», «Teach» y «Meeting coach»: cada una es UNA sola pantalla (sin pestañas internas) con sus partes
 // conectadas. Toda la lógica (preguntas, evaluación, repaso) vive en el proceso principal y no usa IA.
 import type { AgendaPlan, AssignItem, Card, CoachOverview, CoachStats, CoachTips, Coverage, DocMeta, Feedback, GapReport, InterviewStats, LessonPlan, LessonTopic, Passage, Question, QuizItem } from '../shared';
-import { getLang, T } from '../i18n';
+import { getLang, T, translateRendered } from '../i18n';
+import { retranslate } from './i18n-dom';
 
 const api = window.api;
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -109,6 +110,10 @@ function makePractice(p: PracticeEls) {
   let t0 = 0;
   const scores: number[] = [];
   const misses = new Map<string, { n: number; msg: string }>();
+  // Qué se ve ahora, para repintarlo en el idioma nuevo si cambia a mitad de una práctica
+  let phase: 'idle' | 'ask' | 'graded' | 'done' = 'idle';
+  let shownFb: Feedback | undefined, shownSug: number | undefined;
+  let quiet = false;                                  // repintando por el idioma: sin llevarse el foco ni el scroll
   const stage = () => $(p.stage);
   const sub = (s: string) => `${p.stage}-${s}`;
   const val = (id: string) => ($(id) as HTMLSelectElement).value;
@@ -129,6 +134,7 @@ function makePractice(p: PracticeEls) {
 
   function idle() {
     clearInterval(timer);
+    phase = 'idle';
     const text = p.idleText ? p.idleText() : T('Choose the level and type of question, then press «Start practice».');
     stage().innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M3 8h18v11H3zM9 8V5h6v3M3 13h18M11 13h2"/></svg><p>${esc(text)}</p></div>`;
   }
@@ -148,6 +154,7 @@ function makePractice(p: PracticeEls) {
   function show() {
     const q = qs[at];
     clearInterval(timer);
+    phase = 'ask';
     const howTo = howToAnswer(q);
     stage().innerHTML = `
       <div class="qhead">
@@ -171,8 +178,7 @@ function makePractice(p: PracticeEls) {
       <div id="${sub('fb')}"></div>`;
     startTimer();
     const ans = $<HTMLTextAreaElement>(sub('ans'));
-    ans.focus({ preventScroll: true });
-    reveal(ans, 'nearest');
+    if (!quiet) { ans.focus({ preventScroll: true }); reveal(ans, 'nearest'); }
     // Contador de palabras en vivo: dice si la respuesta es corta, buena o larga mientras escribes
     const wc = $(sub('wc'));
     ans.addEventListener('input', () => {
@@ -200,6 +206,7 @@ function makePractice(p: PracticeEls) {
   /** Resultado de la evaluación (o solo la estructura modelo) y los botones de «¿cómo te fue?», que fijan cuándo vuelve a salir. */
   function grading(q: Question, fb: Feedback | undefined, suggested: number | undefined) {
     clearInterval(timer);
+    phase = 'graded'; shownFb = fb; shownSug = suggested;
     $<HTMLTextAreaElement>(sub('ans')).readOnly = true;
     $<HTMLButtonElement>(sub('eval')).hidden = true;
     $<HTMLButtonElement>(sub('reveal')).hidden = true;
@@ -226,6 +233,7 @@ function makePractice(p: PracticeEls) {
       a.readOnly = false;
       for (const k of ['eval', 'reveal', 'skip']) $<HTMLButtonElement>(sub(k)).hidden = false;
       box.innerHTML = '';
+      phase = 'ask';
       startTimer();
       a.focus({ preventScroll: true });
       reveal(a, 'nearest');
@@ -240,12 +248,18 @@ function makePractice(p: PracticeEls) {
         next();
       } catch (e) { b.disabled = false; box.insertAdjacentHTML('afterbegin', `<p class="error">${esc(errMsg(e))}</p>`); }
     }));
-    reveal(box, 'nearest');
+    if (!quiet) reveal(box, 'nearest');
   }
 
   function next() {
     if (++at < qs.length) { show(); return; }
+    summary();
+  }
+
+  function summary() {
+    phase = 'done';
     clearInterval(timer);
+    const now = (m: string) => translateRendered(m, getLang()) ?? m;        // los fallos guardados pueden estar en el idioma anterior
     const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
     const worst = [...misses.values()].sort((a, b) => b.n - a.n).slice(0, 3);
     // Consejo según la nota media y, si toca, un botón para subir o bajar de nivel
@@ -264,17 +278,38 @@ function makePractice(p: PracticeEls) {
       <div class="tiles"><div class="tile"><b>${qs.length}</b><span>${esc(T('questions'))}</span></div>
         ${avg === null ? '' : `<div class="tile"><b>${avg}</b><span>${esc(T('average score'))}</span></div>`}</div>
       ${advice ? `<p class="verdict ${avg !== null && avg >= 75 ? 'good' : avg !== null && avg >= 50 ? 'mid' : 'low'}">${esc(advice)}</p>` : ''}
-      ${worst.length ? `<h3 class="sec">${esc(T('What to work on first'))}</h3><ul class="checks">${worst.map((w) => `<li class="bad"><span>${esc(w.msg)}</span><span class="pts">×${w.n}</span></li>`).join('')}</ul>` : ''}
+      ${worst.length ? `<h3 class="sec">${esc(T('What to work on first'))}</h3><ul class="checks">${worst.map((w) => `<li class="bad"><span>${esc(now(w.msg))}</span><span class="pts">×${w.n}</span></li>`).join('')}</ul>` : ''}
       <p class="muted small">${esc(T('The questions you rated «Again» or «Hard» come back soon; the easy ones wait longer.'))}</p>
       <div class="row"><button class="cta small" id="${sub('again')}" type="button">${esc(T('Practice again'))}</button>${lvBtn ? `<button class="ghost" id="${sub('lvl')}" type="button">${esc(lvBtn)}</button>` : ''}</div>`;
     $(sub('again')).onclick = () => void start().catch(fail);
     if (lvBtn) $(sub('lvl')).onclick = () => { lvSel.value = lvTo; void start().catch(fail); };
   }
 
+  /** El idioma cambió con una práctica en pantalla: las mismas preguntas en el idioma nuevo, sin perder lo escrito, el tiempo ni lo ya respondido. */
+  async function relang() {
+    if (!qs.length || phase === 'idle') return;
+    const ids = qs.map((q) => q.id);
+    try {
+      const r: ({ q: Question } | null)[] = await api.invoke('prep:iv:relang', { ids, lang: val(p.lang) });
+      if (qs.length === ids.length && qs.every((q, i) => q.id === ids[i])) r.forEach((x, i) => { if (x) qs[i] = x.q; });
+    } catch { /* se queda con el texto anterior; el resto se traduce igual */ }
+    if ((phase as string) === 'idle' || qs.length !== ids.length) return;   // mientras tanto se cerró o se empezó otra
+    quiet = true;
+    try {
+      if (phase === 'done') { summary(); return; }
+      const keep = { typed: $<HTMLTextAreaElement>(sub('ans')).value, since: t0, was: phase, fb: shownFb, sug: shownSug };
+      show();
+      $<HTMLTextAreaElement>(sub('ans')).value = keep.typed;
+      t0 = keep.since;
+      $(sub('ans')).dispatchEvent(new Event('input'));
+      if (keep.was === 'graded') grading(qs[at], keep.fb, keep.sug);
+    } finally { quiet = false; }
+  }
+
   $(p.start).onclick = (ev) => void busy(ev.currentTarget as HTMLButtonElement, start).catch(fail);
   if (p.stats) $(p.lang).addEventListener('change', () => void refreshState());
   idle();
-  return { run: () => start().catch(fail), idle, refreshState, started: () => qs.length > 0 };
+  return { run: () => start().catch(fail), idle, refreshState, relang, started: () => qs.length > 0 };
 }
 
 const ivPractice = makePractice({ level: 'iv-level', cat: 'iv-cat', lang: 'iv-lang', count: 'iv-count', start: 'iv-start', stage: 'iv-stage', stats: 'iv-stats', onGraded: () => void ivProgress() });
@@ -663,17 +698,6 @@ $('st-subject').addEventListener('change', (e) => {
 // ---------- Al entrar en cada pestaña y al cambiar de idioma ----------
 document.querySelector('nav button[data-tab="interview"]')!.addEventListener('click', () => { void ivRefreshAll(); });
 document.querySelector('nav button[data-tab="study"]')!.addEventListener('click', () => { void studyRefresh(); });
-// Al cambiar el idioma se repintan solo las pantallas de reposo (sin perder una práctica, un repaso o un desglose a medias).
-// Se espera un instante: app.ts es quien cambia el idioma al recibir el mismo evento.
-let shownLang = getLang();
-api.on('settings', () => setTimeout(() => {
-  if (getLang() === shownLang) return;
-  shownLang = getLang();
-  if (!ivPractice.started()) ivPractice.idle();
-  void ivRefreshAll();
-  void studyRefresh();
-}, 0));
-
 // ═══════════════════════════ ENSEÑAR ═══════════════════════════
 // El plan de clase se construye en el proceso principal con tus apuntes (sin IA); aquí solo se muestra y se ensaya.
 const audName = (a: string) => (a === 'beginners' ? T('Beginners') : a === 'advanced' ? T('Advanced') : T('General audience'));
@@ -820,12 +844,15 @@ async function cohRender() {
 }
 
 // ---------- Preparar una reunión ----------
-async function copAgenda() {
+interface AgendaArgs { goal: string; topics: string[]; minutes: number; kind: string; lang: string }
+let lastAgenda: AgendaArgs | null = null;             // lo último que se pidió: así el cambio de idioma la rehace sin tocar lo que hayas editado después
+async function copAgenda(again?: AgendaArgs) {
   const g = (id: string) => ($(id) as HTMLInputElement).value;
-  const args = { goal: g('cop-goal'), topics: g('cop-topics').split('\n'), minutes: Number(g('cop-min')), kind: g('cop-kind'), lang: g('cop-lang') };
+  const args: AgendaArgs = again ?? { goal: g('cop-goal'), topics: g('cop-topics').split('\n'), minutes: Number(g('cop-min')), kind: g('cop-kind'), lang: g('cop-lang') };
   const out = $('cop-stage');
   try {
     const r: { plan: AgendaPlan; markdown: string } = await api.invoke('prep:coach:agenda', args);
+    lastAgenda = args;
     copShown = true;
     coGuide();
     const p = r.plan;
@@ -868,17 +895,49 @@ const coPractice = makePractice({ level: 'cr-level', cat: 'cr-cat', lang: 'cr-la
 const cohShow = () => cohRender().catch((e) => { $('coh-stage').innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; });
 document.querySelector('nav button[data-tab="teach"]')!.addEventListener('click', () => { void tcLoad(); });
 document.querySelector('nav button[data-tab="coach"]')!.addEventListener('click', () => { void cohShow(); });
-let langSeenByNewTabs = getLang();
-// Al cambiar el idioma: el plan de clase se rehace solo si no estás ensayando; los hábitos se repintan
-api.on('settings', () => setTimeout(() => {
-  if (getLang() === langSeenByNewTabs) return;
-  langSeenByNewTabs = getLang();
-  void tcLoad();
-  if (tcShown && !($('tc-reh') as HTMLTextAreaElement | null)?.value) void tcGenerate();
-  if (tabActive('tab-coach')) void cohShow();
-  if (!copShown) copIdle();
+
+// ---------- Al cambiar el idioma ----------
+// Las cuatro pestañas pasan al idioma nuevo sin perder lo que estás haciendo (una práctica, un repaso, lo que escribiste):
+// lo que sale del proceso principal (preguntas, planes, agendas, hábitos) se pide otra vez en el idioma nuevo y lo demás se traduce en su sitio.
+// app.ts cambia el idioma al recibir el mismo evento; aquí se espera un instante para que ya esté puesto.
+let shownLang = getLang();
+api.on('settings', () => setTimeout(() => void languageChanged(), 0));
+
+async function languageChanged() {
+  if (getLang() === shownLang) return;
+  shownLang = getLang();
+  ivGuide(); stGuide(); tcGuide(); coGuide();
+  if (!ivPractice.started()) ivPractice.idle();
   if (!coPractice.started()) coPractice.idle();
-}, 0));
+  if (!copShown) copIdle();
+  // Tarjeta de estudio en pantalla: su pista es del idioma anterior; la pregunta y la respuesta son de tus apuntes y se quedan
+  if (cardsBusy && cards[cardI]) {
+    for (const c of cards) if (c.hint) c.hint = translateRendered(c.hint, getLang()) ?? c.hint;
+    const was = revealed;
+    stcShow();
+    if (was) stcReveal();
+  }
+  await Promise.allSettled([
+    ivRefreshAll(), studyRefresh(), tcLoad(), tabActive('tab-coach') ? cohShow() : Promise.resolve(),
+    ivPractice.relang(), coPractice.relang(),
+    copShown && lastAgenda ? copAgenda(lastAgenda) : Promise.resolve(),
+    tcShown ? tcRegenerate() : Promise.resolve(),
+  ]);
+  for (const id of ['tab-interview', 'tab-study', 'tab-teach', 'tab-coach']) retranslate($(id));   // lo que quede (chips, botones, mensajes) también cambia
+}
+
+/** El plan de clase en el idioma nuevo, conservando lo que habías escrito para ensayar y su comprobación. */
+async function tcRegenerate() {
+  const reh = document.getElementById('tc-reh') as HTMLTextAreaElement | null;
+  const keep = { typed: reh?.value ?? '', open: (reh?.closest('details') as HTMLDetailsElement | null)?.open ?? false, checked: !!document.getElementById('tc-cov')?.innerHTML.trim() };
+  await tcGenerate();
+  if (!keep.typed) return;
+  const again = document.getElementById('tc-reh') as HTMLTextAreaElement | null;
+  if (!again) return;
+  again.value = keep.typed;
+  (again.closest('details') as HTMLDetailsElement | null)?.toggleAttribute('open', keep.open);
+  if (keep.checked) $('tc-check').click();
+}
 
 // ---------- Escala según el tamaño de la ventana ----------
 // Con la ventana pequeña el contenido se amplía un 14 % (se lee mejor); al maximizar ya hay sitio de sobra y esa

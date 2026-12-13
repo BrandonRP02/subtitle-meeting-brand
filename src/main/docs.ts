@@ -207,8 +207,9 @@ const hasMetric =(l: string) => /\d+(?:[.,]\d+)?\s*(?:%|k\b|m\b|x\b)|[$€£]\s*
 export function questionsFromDocs(o: { job?: string; cv?: string; lang: Lang; jobTitle?: string; cvTitle?: string }): Question[] {
   const tpl = TPL[o.lang];
   const out: Question[] = [];
-  const add = (kind: string, level: Level, text: string, star: boolean, keys: string[], tip: string, outline: string, from?: string) =>
-    out.push({ id: 'd' + hash(kind + text), level, cat: 'docs', src: 'docs', text, tip, outline, keys, star, from });
+  const add = (kind: string, level: Level, text: string, star: boolean, keys: string[], tip: string, outline: string, from: string | undefined, ref: string) =>
+    out.push({ id: 'd' + hash(kind + text), level, cat: 'docs', src: 'docs', text, tip, outline, keys, star, from, ref: `${kind}:${ref}` });
+  const skillKey = (name: string) => SKILL_DEFS.find((d) => d.en === name || d.es === name)?.en ?? name;
   const job = o.job?.trim() ?? '', cv = o.cv?.trim() ?? '';
 
   if (job) {
@@ -219,19 +220,19 @@ export function questionsFromDocs(o: { job?: string; cv?: string; lang: Lang; jo
     for (const s of top) {
       add('exp', 2, tpl.exp(s.name), true, [s.name.toLowerCase(), ...GENERIC_KEYS],
         T('They want proof, not a claim: one real situation where you used it.'),
-        T('Where you used it and why → what exactly you did with it → the result, with numbers if you can → what you would do better now.'), o.jobTitle);
+        T('Where you used it and why → what exactly you did with it → the result, with numbers if you can → what you would do better now.'), o.jobTitle, skillKey(s.name));
     }
     if (gap) for (const s of gap.missing.slice(0, 4)) {
       add('gap', 3, tpl.gap(s.name), false, [s.name.toLowerCase(), 'learn|aprender|aprendo|aprendizaje', 'plan|planificar|pasos|steps', ...GENERIC_KEYS.slice(1)],
         T('Being honest about a gap is fine. They look for a concrete plan and for related experience you can build on.'),
-        T('Admit what you have not done yet → the closest related experience you have → how you would learn it (resources, mentor, first project) → how fast you can be useful.'), o.jobTitle);
+        T('Admit what you have not done yet → the closest related experience you have → how you would learn it (resources, mentor, first project) → how fast you can be useful.'), o.jobTitle, skillKey(s.name));
     }
     // Responsabilidades: viñetas de la oferta que mencionan alguna habilidad o empiezan con un verbo de acción
     const duties = job.split('\n').filter((l) => BULLET.test(l)).map(strip).filter((l) => l.length >= 30 && l.length <= 200);
     for (const l of duties.slice(0, 4)) {
       add('duty', 2, tpl.duty(clipLine(l)), false, [...contentWords(l, 4), ...GENERIC_KEYS.slice(1)],
         T('They want to hear how you would actually do it, based on something you have done before.'),
-        T('Restate the goal → your approach in steps → a similar thing you have done → how you would measure that it went well.'), o.jobTitle);
+        T('Restate the goal → your approach in steps → a similar thing you have done → how you would measure that it went well.'), o.jobTitle, clipLine(l));
     }
   }
   if (cv) {
@@ -239,7 +240,7 @@ export function questionsFromDocs(o: { job?: string; cv?: string; lang: Lang; jo
     for (const l of metrics.slice(0, 4)) {
       add('metric', 3, tpl.metric(clipLine(l)), true, [...contentWords(l, 3), ...GENERIC_KEYS],
         T('Any number on your CV can be questioned. Know where it came from, what YOU did and what it was measured against.'),
-        T('Context and baseline → what you did → how the number was measured → what you learned or would repeat.'), o.cvTitle);
+        T('Context and baseline → what you did → how the number was measured → what you learned or would repeat.'), o.cvTitle, clipLine(l));
     }
   }
   return out;
