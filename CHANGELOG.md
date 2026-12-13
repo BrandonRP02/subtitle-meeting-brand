@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.5.1
+
+- **New README screenshots** with the minimalist design: Live, mini mode, Meetings, Ask your meetings, Settings and the Interview chat (a practice answer with its score, and your CV against a job posting). They use made-up example data and the images are about six times lighter.
+- No changes to how the app works: if you already have v0.5.0, this update only brings the new version number.
+
+### Español
+
+- **Capturas nuevas en el README** con el diseño minimalista: En vivo, modo mini, Reuniones, Preguntar a tus reuniones, Ajustes y el chat de Entrevista (una respuesta de práctica con su nota y tu CV frente a una oferta). Usan datos de ejemplo inventados y las imágenes pesan unas seis veces menos.
+- La app funciona igual que antes: si ya tienes la v0.5.0, esta actualización solo trae el número de versión nuevo.
+
 ## v0.5.0
 
 - **A cleaner, minimalist look across the whole app.** Flat surfaces, one accent colour, thin borders and normal-sized text instead of the glass effects, glowing gradients and the extra 14% zoom. Live, Meetings and Settings keep their layout with the new style.
