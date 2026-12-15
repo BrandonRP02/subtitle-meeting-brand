@@ -75,7 +75,8 @@ jobs:
           npx electron-builder --win --publish never "${ARGS[@]}"
       - name: Show the signature of the installer
         shell: pwsh
-        run: Get-ChildItem release/Subtitle-Copilot-Setup-*.exe | ForEach-Object { $s = Get-AuthenticodeSignature $_.FullName; "$($_.Name): $($s.Status) $($s.SignerCertificate.Subject)" }
+        run: |
+          Get-ChildItem release/Subtitle-Copilot-Setup-*.exe | ForEach-Object { $s = Get-AuthenticodeSignature $_.FullName; "$($_.Name): $($s.Status) $($s.SignerCertificate.Subject)" }
       # A single release per tag with every file (when electron-builder publishes, it uploads in parallel and
       # can create duplicate releases). The notes come from this version's section in CHANGELOG.md.
       - name: Publish to GitHub Releases
