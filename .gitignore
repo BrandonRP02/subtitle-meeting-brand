@@ -8,7 +8,7 @@ Instalador/
 resources/whisper/
 resources/models/
 
-# Secretos: la clave de la API NUNCA se sube (usa .env.example como plantilla)
+
 .env
 .env.*
 !.env.example
@@ -21,7 +21,7 @@ Thumbs.db
 .DS_Store
 .test-dist/
 
-# Claves y certificados: nunca se suben
+
 *.key
 *.pem
 *.pfx
