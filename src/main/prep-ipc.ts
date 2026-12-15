@@ -2,7 +2,8 @@
 import { dialog, ipcMain, type BrowserWindow } from 'electron';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, win32 } from 'node:path';
-import type { Audience, Card, DocKind, Feedback, GapReport, PrepDoc, Question } from '../shared';
+import type { Audience, Card, DocKind, Feedback, GapReport, PrepDoc, PrepTab, Question } from '../shared';
+import { randomUUID } from 'node:crypto';
 import { getLang, T } from '../i18n';
 import { schedule, suggestedGrade, isDue, type Grade } from './srs';
 import { fromBank, pickQuestions, type PickOpts } from './questions';
@@ -11,7 +12,7 @@ import { gapAnalysis, questionsFromDocs, questionsFromPack } from './docs';
 import { IMPORT_EXTS, extractText } from './extract';
 import { analyzeAssignment, buildCards, buildQuiz, coverage, searchDocs, STUDY_KINDS, type StudyDoc } from './study';
 import { interviewStats, recordAttempt, studyStats } from './progress';
-import { addDoc, deleteDoc, getDoc, getDocs, listDocs, loadPrep, savePrep, type PrepState } from './prep-store';
+import { addDoc, deleteDoc, endSession, getDoc, inSession, listDocs, loadPrep, savePrep, sessionDocs, type PrepSession, type PrepState } from './prep-store';
 import { buildLesson, lessonMarkdown, lessonTopics } from './teach';
 import { agendaMarkdown, buildAgenda, coachOverview, type MeetingKind } from './coach';
 import { allMeetings } from './store';
@@ -32,10 +33,23 @@ const practiceLang = (v: unknown): L => (v === 'en' || v === 'es' ? v : getLang(
 const latest = (docs: PrepDoc[], kind: DocKind) => docs.filter((d) => d.kind === kind).sort((a, b) => b.addedAt - a.addedAt)[0];
 const toStudy = (d: PrepDoc): StudyDoc => ({ id: d.id, title: d.title, subject: d.subject, kind: d.kind, text: d.text });
 
+// ---------- Sesiones: cada pestaña usa solo los documentos de su sesión actual; una sesión nueva empieza de cero ----------
+const TABS: PrepTab[] = ['interview', 'study', 'teach', 'coach'];
+const tabOf = (v: unknown): PrepTab | null => (TABS.includes(v as PrepTab) ? v as PrepTab : null);
+function sessionOf(tab: PrepTab): PrepSession {
+  state.sessions ??= {};
+  let s = state.sessions[tab];
+  if (!s) { s = state.sessions[tab] = { id: randomUUID(), startedAt: Date.now(), legacy: true }; savePrep(state); }
+  return s;
+}
+const docsOf = (tab: PrepTab, kinds?: DocKind[], subject?: string) => sessionDocs(tab, sessionOf(tab), kinds, subject);
+/** Etiqueta un documento nuevo con la pestaña y la sesión en que se añade (sin pestaña: documento general, como antes). */
+const tagFor = (tab: unknown) => { const t = tabOf(tab); return t ? { tab: t, session: sessionOf(t).id } : {}; };
+
 const MAX_FILE = 25_000_000;
 /** Lee un archivo (texto, Word o PDF) y lo guarda en la biblioteca con el nombre del archivo como título. */
-const importFile = (name: string, buf: Buffer, kind: unknown, subject: unknown) =>
-  addDoc({ title: basename(name, extname(name)), subject: str(subject, 100), kind: str(kind, 20), text: extractText(name, buf) });
+const importFile = (name: string, buf: Buffer, kind: unknown, subject: unknown, tab?: unknown) =>
+  addDoc({ title: basename(name, extname(name)), subject: str(subject, 100), kind: str(kind, 20), text: extractText(name, buf), ...tagFor(tab) });
 
 /** Guarda un documento Markdown donde elija el usuario. Devuelve la ruta, o null si cancela. */
 async function saveMarkdown(win: BrowserWindow | null, title: string, md: string): Promise<string | null> {
@@ -50,7 +64,7 @@ async function saveMarkdown(win: BrowserWindow | null, title: string, md: string
 /** Banco + preguntas generadas con tu CV y la oferta + tus propios bancos de preguntas. */
 let poolKey = '', poolCache: Question[] = [];
 function buildPool(practice: L): Question[] {
-  const docs = getDocs(['cv', 'job', 'iq']);
+  const docs = docsOf('interview', ['cv', 'job', 'iq']);
   const key = `${practice}|${getLang()}|` + docs.map((d) => `${d.id}:${d.text.length}`).join(',');
   if (key === poolKey) return poolCache;                       // se pide al entrar en la pestaña y tras cada respuesta: solo se rehace si cambian los documentos
   const job = latest(docs, 'job'), cv = latest(docs, 'cv');
@@ -63,7 +77,7 @@ function buildPool(practice: L): Question[] {
 
 let cardKey = '', cardCache: Card[] = [];
 function cardsFor(subject?: string): Card[] {
-  const docs = getDocs(STUDY_KINDS, subject).map(toStudy);
+  const docs = docsOf('study', STUDY_KINDS, subject).map(toStudy);
   const key = `${getLang()}|${subject ?? ''}|` + docs.map((d) => `${d.id}:${d.text.length}`).join(',');
   if (key !== cardKey) { cardCache = buildCards(docs); cardKey = key; }
   return cardCache;
@@ -78,24 +92,39 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null, getSettings?
   ipcMain.handle('prep:ai:examples', async (_, o: { id?: string; lang?: string; useCv?: boolean }) => {
     const q = session.get(str(o?.id, 40));
     if (!q) throw new Error(T('Start a practice first.'));
-    const docs = o?.useCv ? getDocs(['cv', 'job']) : [];
+    const docs = o?.useCv ? docsOf('interview', ['cv', 'job']) : [];
     const cv = latest(docs, 'cv'), job = latest(docs, 'job');
     return exampleAnswers(needSettings(), q, practiceLang(o?.lang), { cv: cv?.text, job: job?.text });
   });
   ipcMain.handle('prep:ai:explain', async (_, o: { q?: string; subject?: string }) => {
     const q = str(o?.q, 400);
-    const { hits } = searchDocs(getDocs(['notes', 'qa'], str(o?.subject, 100) || undefined).map(toStudy), q, 4);
+    const { hits } = searchDocs(notes(o?.subject, 'study'), q, 4);
     if (!hits.length) throw new Error(T('Nothing found in your notes to explain.'));
     const text = await explainNotes(needSettings(), q, hits.map((h) => `${h.doc}${h.heading ? ' › ' + h.heading : ''}: ${h.text}`), getLang());
     return { text, sources: hits.map((h) => `${h.doc}${h.heading ? ' › ' + h.heading : ''}`) };
   });
-  // ---------- Biblioteca de documentos ----------
-  ipcMain.handle('prep:docs:list', () => listDocs());
+  // ---------- Sesiones ----------
+  ipcMain.handle('prep:session:info', (_, tab: unknown) => {
+    const t = tabOf(tab) ?? 'interview', s = sessionOf(t);
+    return { startedAt: s.startedAt, docs: listDocs().filter((m) => inSession(m, t, s)) };
+  });
+  /** Sesión nueva desde cero: los documentos de la sesión anterior se borran de este equipo (el progreso de repaso se queda). */
+  ipcMain.handle('prep:session:new', (_, tab: unknown) => {
+    const t = tabOf(tab);
+    if (!t) throw new Error(T('Unknown tab'));
+    const old = sessionOf(t);
+    state.sessions![t] = { id: randomUUID(), startedAt: Date.now(), legacy: false };
+    savePrep(state);
+    return { removed: endSession(t, old, state.sessions!) };
+  });
+
+  // ---------- Biblioteca de documentos (con `tab`: solo los de la sesión actual de esa pestaña) ----------
+  ipcMain.handle('prep:docs:list', (_, tab?: unknown) => { const t = tabOf(tab); return t ? listDocs().filter((m) => inSession(m, t, sessionOf(t))) : listDocs(); });
   ipcMain.handle('prep:docs:get', (_, id: string) => getDoc(str(id, 64)));
-  ipcMain.handle('prep:docs:add', (_, d: { title?: string; subject?: string; kind: string; text: string }) =>
-    addDoc({ title: str(d?.title, 200), subject: str(d?.subject, 100), kind: str(d?.kind, 20), text: str(d?.text, 700_000) }));
+  ipcMain.handle('prep:docs:add', (_, d: { title?: string; subject?: string; kind: string; text: string; tab?: string }) =>
+    addDoc({ title: str(d?.title, 200), subject: str(d?.subject, 100), kind: str(d?.kind, 20), text: str(d?.text, 700_000), ...tagFor(d?.tab) }));
   ipcMain.handle('prep:docs:delete', (_, id: string) => deleteDoc(str(id, 64)));
-  ipcMain.handle('prep:docs:import', async (_, kind: string, subject: string) => {
+  ipcMain.handle('prep:docs:import', async (_, kind: string, subject: string, tab?: string) => {
     const win = getWin();
     const opts: Electron.OpenDialogOptions = {
       title: T('Import documents'), properties: ['openFile', 'multiSelections'],
@@ -106,23 +135,23 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null, getSettings?
     for (const file of r.canceled ? [] : r.filePaths) {
       try {
         if (statSync(file).size > MAX_FILE) throw new Error(T('The file is too large (25 MB maximum).'));
-        added.push(importFile(basename(file), readFileSync(file), kind, subject));
+        added.push(importFile(basename(file), readFileSync(file), kind, subject, tab));
       } catch (e) { errors.push(`${basename(file)}: ${e instanceof Error ? e.message : String(e)}`); }
     }
     return { added, errors };
   });
   // Archivos arrastrados a la ventana: llegan como bytes (el proceso de la interfaz no ve rutas) y se tratan igual que los elegidos en el cuadro
-  ipcMain.handle('prep:docs:importData', (_, o: { name?: string; kind?: string; subject?: string; data?: Uint8Array }) => {
+  ipcMain.handle('prep:docs:importData', (_, o: { name?: string; kind?: string; subject?: string; data?: Uint8Array; tab?: string }) => {
     const d = o?.data;
     if (!(d instanceof Uint8Array)) throw new Error(T('Unsupported file type. Use .txt, .md, .docx or .pdf, or paste the text.'));
     if (d.byteLength > MAX_FILE) throw new Error(T('The file is too large (25 MB maximum).'));
-    return importFile(win32.basename(str(o?.name, 260)), Buffer.from(d.buffer, d.byteOffset, d.byteLength), o?.kind, o?.subject);
+    return importFile(win32.basename(str(o?.name, 260)), Buffer.from(d.buffer, d.byteOffset, d.byteLength), o?.kind, o?.subject, o?.tab);
   });
 
   // ---------- Entrevistas ----------
   let gapKey = '', gapCache: { gap: GapReport; job?: string; cv?: string } | null = null;
   ipcMain.handle('prep:iv:gap', (): { gap: GapReport; job?: string; cv?: string } | null => {
-    const docs = getDocs(['cv', 'job']);
+    const docs = docsOf('interview', ['cv', 'job']);
     const job = latest(docs, 'job'), cv = latest(docs, 'cv');
     if (!job) return null;
     const key = `${getLang()}|${job.id}:${job.text.length}|${cv ? cv.id + ':' + cv.text.length : ''}`;
@@ -195,7 +224,7 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null, getSettings?
     state.srs[id] = schedule(state.srs[id], o?.ok ? 2 : 0);
     savePrep(state);
   });
-  const notes = (subject?: string) => getDocs(['notes', 'qa'], str(subject, 100) || undefined).map(toStudy);
+  const notes = (subject?: unknown, tab: PrepTab = 'study') => docsOf(tab, ['notes', 'qa'], str(subject, 100) || undefined).map(toStudy);
   ipcMain.handle('prep:st:ask', (_, o: { q: string; subject?: string }) => searchDocs(notes(o?.subject), str(o?.q, 400), 6));
   ipcMain.handle('prep:st:assign', (_, o: { text: string; subject?: string }) => analyzeAssignment(str(o?.text, 20000), notes(o?.subject)));
   ipcMain.handle('prep:st:check', (_, o: { answer: string; ideas: string[] }) =>
@@ -204,11 +233,11 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null, getSettings?
   // ---------- Enseñar: plan de clase con tus apuntes ----------
   const lessonFor = (o: { topic?: string; subject?: string; minutes?: number; audience?: string }) => {
     const audience: Audience = o?.audience === 'beginners' || o?.audience === 'advanced' ? o.audience : 'general';
-    const plan = buildLesson(notes(o?.subject), { topic: str(o?.topic, 80), subject: str(o?.subject, 100), minutes: int(o?.minutes, 10, 180, 45), audience });
+    const plan = buildLesson(notes(o?.subject, 'teach'), { topic: str(o?.topic, 80), subject: str(o?.subject, 100), minutes: int(o?.minutes, 10, 180, 45), audience });
     if (!plan) throw new Error(T('No notes to plan a lesson from. Add your notes in «Your notes» first.'));
     return plan;
   };
-  ipcMain.handle('prep:teach:topics', (_, subject?: string) => lessonTopics(notes(subject)));
+  ipcMain.handle('prep:teach:topics', (_, subject?: string) => lessonTopics(notes(subject, 'teach')));
   ipcMain.handle('prep:teach:plan', (_, o: { topic?: string; subject?: string; minutes?: number; audience?: string }) => {
     const plan = lessonFor(o);
     return { plan, markdown: lessonMarkdown(plan) };

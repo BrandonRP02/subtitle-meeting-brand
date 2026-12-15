@@ -3,7 +3,7 @@
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import type { Attempt, DocKind, DocMeta, PrepDoc } from '../shared';
+import type { Attempt, DocKind, DocMeta, PrepDoc, PrepTab } from '../shared';
 import type { Review } from './srs';
 import { dataDir } from './store';
 import { cleanText, wordCount } from './docs';
@@ -47,7 +47,7 @@ export const getDoc = (id: string): PrepDoc | null => {
   return m ? { ...m, text: textOf(id) } : null;
 };
 
-export function addDoc(d: { title?: string; subject?: string; kind: string; text: string }): DocMeta {
+export function addDoc(d: { title?: string; subject?: string; kind: string; text: string; tab?: PrepTab; session?: string }): DocMeta {
   const kind = KINDS.find((k) => k === d.kind);
   if (!kind) throw new Error(T('Unknown document type'));
   const text = cleanText(String(d.text ?? '')).slice(0, MAX_CHARS);
@@ -60,6 +60,7 @@ export function addDoc(d: { title?: string; subject?: string; kind: string; text
     title: (String(d.title ?? '').trim() || firstLine || T('Untitled')).slice(0, 120),
     subject: String(d.subject ?? '').trim().slice(0, 60),
     addedAt: Date.now(), words: wordCount(text),
+    ...(d.tab && d.session ? { tab: d.tab, session: d.session } : {}),
   };
   writeFileSync(textFile(meta.id), text);
   texts.set(meta.id, text);
@@ -75,13 +76,48 @@ export function deleteDoc(id: string): void {
 }
 
 // ---------- Progreso ----------
-export interface PrepState { srs: Record<string, Review>; history: Attempt[] }
+/** La sesión actual de una pestaña. `legacy`: es la primera, y también usa los documentos de antes de existir las sesiones. */
+export interface PrepSession { id: string; startedAt: number; legacy: boolean }
+export interface PrepState { srs: Record<string, Review>; history: Attempt[]; sessions?: Partial<Record<PrepTab, PrepSession>> }
 const stateFile = () => join(dataDir(), 'prep.json');
 
 export function loadPrep(): PrepState {
   try {
     const s = JSON.parse(readFileSync(stateFile(), 'utf8'));
-    return { srs: s && typeof s.srs === 'object' && s.srs ? s.srs : {}, history: Array.isArray(s?.history) ? s.history : [] };
-  } catch { return { srs: {}, history: [] }; }
+    return {
+      srs: s && typeof s.srs === 'object' && s.srs ? s.srs : {}, history: Array.isArray(s?.history) ? s.history : [],
+      sessions: s && typeof s.sessions === 'object' && s.sessions ? s.sessions : {},
+    };
+  } catch { return { srs: {}, history: [], sessions: {} }; }
+}
+
+// ---------- Sesiones: qué documentos ve cada pestaña ----------
+/** Tipos de documento que usa cada pestaña. */
+export const TAB_KINDS: Record<PrepTab, DocKind[]> = { interview: ['cv', 'job', 'iq'], study: ['notes', 'qa', 'assignment'], teach: ['notes', 'qa'], coach: [] };
+
+/** ¿Vale este documento en la sesión actual de esa pestaña? */
+export const inSession = (m: DocMeta, tab: PrepTab, s: PrepSession) =>
+  TAB_KINDS[tab].includes(m.kind) && (m.session ? m.session === s.id : s.legacy);
+
+/** Documentos de la sesión actual de una pestaña (opcionalmente solo unos tipos y una asignatura), con su texto. */
+export function sessionDocs(tab: PrepTab, s: PrepSession, kinds?: DocKind[], subject?: string): PrepDoc[] {
+  return readIndex()
+    .filter((m) => inSession(m, tab, s) && (!kinds || kinds.includes(m.kind)) && (!subject || m.subject === subject))
+    .sort((a, b) => b.addedAt - a.addedAt)
+    .map((m) => ({ ...m, text: textOf(m.id) }));
+}
+
+/**
+ * Sesión nueva desde cero: borra los documentos de la sesión que termina y los de antes de las sesiones que ya no use
+ * ninguna pestaña. Devuelve cuántos documentos se borraron.
+ */
+export function endSession(tab: PrepTab, old: PrepSession, all: Partial<Record<PrepTab, PrepSession>>): number {
+  const legacyTabs = (Object.keys(all) as PrepTab[]).filter((t) => all[t]?.legacy);
+  const gone = readIndex().filter((m) => {
+    if (m.session) return m.session === old.id;
+    return !legacyTabs.some((t) => TAB_KINDS[t].includes(m.kind));          // de antes: se borra cuando ninguna pestaña lo usa ya
+  });
+  for (const m of gone) deleteDoc(m.id);
+  return gone.length;
 }
 export const savePrep = (s: PrepState) => writeFileSync(stateFile(), JSON.stringify(s));

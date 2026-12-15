@@ -189,7 +189,13 @@ export interface SuggestionsEvent { forId: string; items?: string[]; done: boole
 // ---------- Preparación: entrevistas y estudio (sin IA: banco de preguntas, reglas y tus documentos) ----------
 /** cv · job: tu CV y la oferta · iq: banco de preguntas de entrevista propio · notes · qa · assignment: material de estudio */
 export type DocKind = 'notes' | 'qa' | 'assignment' | 'cv' | 'job' | 'iq';
-export interface DocMeta { id: string; title: string; subject: string; kind: DocKind; addedAt: number; words: number }
+/** Pestaña de práctica: cada una tiene su sesión (los documentos que añades en ella solo se usan en esa sesión). */
+export type PrepTab = 'interview' | 'study' | 'teach' | 'coach';
+export interface DocMeta {
+  id: string; title: string; subject: string; kind: DocKind; addedAt: number; words: number;
+  /** Pestaña y sesión en que se añadió. Sin ellas: documento de antes de las sesiones (vale en la primera sesión de cada pestaña). */
+  tab?: PrepTab; session?: string;
+}
 export interface PrepDoc extends DocMeta { text: string }
 
 export type Level = 1 | 2 | 3;                       // básico · intermedio · avanzado

@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.7.0
+
+- **Answer by voice, and get feedback on your tone.** A microphone button in the chat records your answer; it is turned into text on your PC (the same Whisper engine as the captions, no internet) and evaluated as usual, plus a «Your voice and tone» card: pace (words per minute), pauses, intonation (lively or monotone), volume and fillers, each with a gauge, what it means and a tip. Works in Interview, Coach rehearsals and Teach (explanation and student questions); elsewhere it dictates into the box.
+- **Pictures that explain, already included.** Every question shows its structure as a simple picture (for example 📍 Situation → 🎯 Task → 🛠️ Action → 🏆 Result) with a short example in each step; your evaluation shows the same map in green and red, a score ring and bars per point; lesson plans and agendas get a coloured timeline.
+- **A much more complete evaluation.** Besides the score: a summary paragraph, what already works, what to improve explained one by one (why it matters, how to do it and an example), how an interviewer would hear your answer, and «A stronger version to practice»: your own answer plus what was missing as [blanks], ready to practice with one click.
+- **Sessions.** Each tab starts with a short form: paste the job posting and your CV (or your notes, or the goal of the meeting) and press «Start session»; that data is used only in that session. «New session» (top right) starts from zero: the chat is cleared and the documents of the previous session are deleted from your PC (points and review progress stay).
+- **Spelling.** The key ideas listed in the offline evaluation now show proper words with accents («comunicación», «retroalimentación», «tu propuesta»…) instead of the internal search stems, and «1 minutos» no longer appears in lesson plans.
+- New README screenshots of these changes: the session form, a question with its picture and help, the evaluation, the voice and tone report and a lesson plan with its timeline.
+
+### Español
+
+- **Responde por voz y recibe una valoración de tu tono.** Un botón de micrófono en el chat graba tu respuesta; se pasa a texto en tu PC (el mismo motor Whisper de los subtítulos, sin internet) y se evalúa como siempre, más una tarjeta «Tu voz y tu tono»: ritmo (palabras por minuto), pausas, entonación (viva o monótona), volumen y muletillas, cada uno con un medidor, qué significa y un consejo. Funciona en Entrevista, en los ensayos de Entrenador y en Enseñar (explicación y preguntas de alumnos); en el resto dicta en la caja.
+- **Imágenes que explican, ya incluidas.** Cada pregunta muestra su estructura como un dibujo sencillo (por ejemplo 📍 Situación → 🎯 Tarea → 🛠️ Acción → 🏆 Resultado) con un ejemplo corto en cada paso; tu evaluación muestra el mismo mapa en verde y rojo, un anillo con la nota y barras por punto; los planes de clase y las agendas llevan una línea de tiempo de colores.
+- **Una evaluación mucho más completa.** Además de la nota: un párrafo de resumen, lo que ya funciona, qué mejorar explicado punto por punto (por qué importa, cómo hacerlo y un ejemplo), cómo oiría tu respuesta quien te entrevista y «Una versión más fuerte para practicar»: tu propia respuesta más lo que faltaba como [huecos], lista para practicar con un clic.
+- **Sesiones.** Cada pestaña empieza con un formulario breve: pega la oferta y tu CV (o tus apuntes, o el objetivo de la reunión) y pulsa «Empezar sesión»; esos datos se usan solo en esa sesión. «Nueva sesión» (arriba a la derecha) empieza de cero: se vacía el chat y se borran de tu PC los documentos de la sesión anterior (los puntos y el progreso de repaso se quedan).
+- **Ortografía.** Las ideas clave de la evaluación sin IA ahora se muestran como palabras bien escritas y con tildes («comunicación», «retroalimentación», «tu propuesta»…) en lugar de las raíces internas de búsqueda, y ya no aparece «1 minutos» en los planes de clase.
+- Capturas nuevas en el README con estos cambios: el formulario de sesión, una pregunta con su dibujo y sus ayudas, la evaluación, el informe de voz y tono y un plan de clase con su línea de tiempo.
+
 ## v0.6.0
 
 - **Help to answer, so you never start from a blank page.** Under each interview (and Coach rehearsal) question there are three hints that open one by one (the structure, the ideas worth mentioning, how to start), an answer template with [blanks] in the language of the practice, and a step-by-step builder that asks you for each part (for example Situation → Task → Action → Result) and joins your sentences into one answer you can check or edit.

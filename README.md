@@ -33,21 +33,25 @@ It also includes four tabs for **interviews, studying, teaching and meeting skil
 
 ## Screenshots
 
+### Interview practice: never start from a blank page
+
+| 1. Start a session with your job posting and CV | 2. Each question shows a picture of a strong answer, with help |
+|:---:|:---:|
+| <img src="docs/img/session.png" alt="Interview session form: paste the job posting and your CV, then press Start session" width="430" /> | <img src="docs/img/interview.png" alt="Interview question with a picture of the answer structure (Situation, Task, Action, Result) and buttons for hints, a template, a step-by-step builder and AI examples" width="430" /> |
+
+| 3. Answer by voice or text: score, map of your answer and what to improve | 4. Your voice and tone: pace, pauses, intonation, volume and fillers |
+|:---:|:---:|
+| <img src="docs/img/feedback.png" alt="Evaluation: score ring, a map of the answer in green and red, and bars for each point of the checklist" width="430" /> | <img src="docs/img/voice.png" alt="Voice and tone report with a gauge and a tip for pace, pauses, intonation, volume and filler words" width="430" /> |
+
+### Teaching, meetings and mini mode
+
+<p align="center">
+  <img src="docs/img/teach.png" alt="Teach: a lesson plan built from your notes, with a coloured timeline of the class and phrases you could say at each step" width="760" />
+</p>
+
 | Mini mode (always on top) | Meetings: summary, participants, export and memory |
 |:---:|:---:|
 | <img src="docs/img/mini.png" alt="Mini mode with captions and reply suggestions" width="300" /> | <img src="docs/img/meetings.png" alt="Meeting detail: export to Markdown, PDF, email or Notion, participant names and a summary that follows up on earlier sessions" width="560" /> |
-
-| Ask your meetings | Interview prep: your CV against a job posting |
-|:---:|:---:|
-| <img src="docs/img/ask.png" alt="Answer to «What did I promise Laura about the demo?» citing the meetings it came from" width="430" /> | <img src="docs/img/interview-docs.png" alt="Interview chat: the skills a job posting asks for, compared with the ones on a CV, with the documents in the side panel" width="430" /> |
-
-<p align="center">
-  <img src="docs/img/interview.png" alt="Interview chat: a question generated from a job posting, the answer typed in the chat and the checklist score as a reply" width="760" />
-</p>
-
-<p align="center">
-  <img src="docs/img/settings.png" alt="Settings: interface language, AI provider and model, and the encrypted API key" width="760" />
-</p>
 
 > The screenshots use made-up example data.
 
@@ -80,6 +84,9 @@ Four tabs that work **offline**, with a hand-written question bank, fixed rules 
   **Never start from a blank page:** under each question there are **three hints** (the structure, the ideas worth mentioning, how to start), an **answer template** with `[blanks]` to fill in, a **step-by-step builder** that asks you for each part (Situation → Task → Action → Result) and joins your sentences into one answer, and, if you want, **three example answers written by your AI provider** (short, complete and for little experience) that you can use as a starting point.
 - **Study:** turn your notes and assignments into **flashcards** (with hints, and a check of how much you remembered), **quizzes** (with a 50/50 lifeline and streak bonuses), **search in your notes**, an optional **"explain it simply" with AI** that only uses your notes, and an **assignment breakdown** that points you to the right part of your own material.
 - **Teach:** pick a topic from your notes and the length of the class and get a **lesson plan**: objectives, a minute-by-minute timeline with **phrases you could say** at each step, vocabulary, questions with answers, an exit ticket and tasks to follow up. Exports to Markdown, lets you rehearse the explanation, and a **"student" asks you questions** so you practice answering them, with a good answer taken from your notes after each one.
+- **Answer by voice:** press the microphone and say your answer. It is transcribed on your PC and you also get a **voice and tone report** (pace, pauses, intonation, volume and filler words) with simple gauges and tips.
+- **Easy to understand at a glance:** each question shows its structure as a picture (📍 Situation → 🎯 Task → 🛠️ Action → 🏆 Result), and the evaluation shows a map of your answer, a score ring, bars per point, what to improve explained one by one and a **stronger version of your own answer** to practice.
+- **Sessions:** paste the job posting and your CV (or your notes) and press **Start session**; that data belongs to that session. **New session** starts again from zero and deletes the previous session's documents.
 - **Points and levels:** practicing in these tabs earns experience points, with a level bar in the sidebar and a small celebration when you do well.
 - **Coach:** measures **your own habits in your saved meetings** (talking time, pace, questions, filler words, interruptions, commitments with a date), helps you **plan a meeting** with a timed agenda and lets you **rehearse 12 work-meeting situations**.
 

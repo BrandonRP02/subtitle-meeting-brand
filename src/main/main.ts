@@ -588,7 +588,29 @@ function registerIpc() {
   });
   ipcMain.handle('engine:status', engineStatus);
 
+  // ---------- Responder por voz en Entrevista, Coach y Enseñar: tu respuesta grabada se transcribe aquí, en el equipo ----------
+  // Sin reunión en curso, el motor se arranca solo para esto y se apaga a los 2 minutos sin uso (libera la memoria de la GPU).
+  let voiceIdle: ReturnType<typeof setTimeout> | null = null;
+  ipcMain.handle('prep:voice:transcribe', async (_, o: { pcm?: Float32Array; lang?: string }) => {
+    const pcm = o?.pcm;
+    if (!(pcm instanceof Float32Array) || pcm.length < 16000 * 0.8) throw new Error(T('The recording is too short. Hold the button a little longer while you speak.'));
+    if (pcm.length > 16000 * 300) throw new Error(T('The recording is too long (5 minutes maximum).'));
+    if (setupRun || !existsSync(whisperExe()) || !existsSync(whisperModelPath(settings))) {
+      void startSetup();
+      throw new Error(T("The speech engine is still downloading (first run only). You'll see the progress above; try again when it finishes."));
+    }
+    if (voiceIdle) { clearTimeout(voiceIdle); voiceIdle = null; }
+    if (!meeting) await whisper.start(settings);
+    try {
+      const lang = o?.lang === 'es' || o?.lang === 'en' ? o.lang : 'auto';
+      return await whisper.transcribe(pcm, lang, { source: 'me', final: true });
+    } finally {
+      if (!meeting) voiceIdle = setTimeout(() => { voiceIdle = null; if (!meeting) whisper.stop(); }, 120000);
+    }
+  });
+
   ipcMain.handle('session:start', async (_, topic?: string) => {
+    if (voiceIdle) { clearTimeout(voiceIdle); voiceIdle = null; }   // la reunión se queda el motor
     if (setupRun || !existsSync(whisperExe()) || !existsSync(whisperModelPath(settings))) {
       void startSetup();
       throw new Error(T("The speech engine is still downloading (first run only). You'll see the progress above; try again when it finishes."));

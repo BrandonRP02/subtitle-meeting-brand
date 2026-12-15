@@ -1,10 +1,11 @@
 // Pestañas «Interview», «Study», «Teach» y «Coach» como conversaciones: el asistente pregunta, explica y muestra resultados en
 // mensajes; tú respondes en la caja de abajo. Las opciones y los documentos están en el panel lateral. Todo es local y sin IA:
 // la lógica (preguntas, evaluación, tarjetas, planes, agendas) vive en el proceso principal.
-import type { AgendaPlan, AssignItem, Card, CoachOverview, CoachStats, CoachTips, Coverage, DocMeta, Feedback, GapReport, InterviewStats, LessonPlan, LessonTopic, Passage, Question, QuizItem } from '../shared';
+import type { PrepTab, AgendaPlan, AssignItem, Card, CoachOverview, CoachStats, CoachTips, Coverage, DocMeta, Feedback, GapReport, InterviewStats, LessonPlan, LessonTopic, Passage, Question, QuizItem } from '../shared';
 import { getLang, T, translateRendered } from '../i18n';
 import { Chat, esc, type BotMsg, type Mode } from './chat';
-import { answerXp, assemble, blanks, builderSteps, cardHint, contentWords, fiftyFifty, keyLabels, kindOf, levelOf, sayIt, template, type L } from './guide';
+import { answerXp, assemble, blanks, builderSteps, cardHint, contentWords, fiftyFifty, improveAnswer, keyLabels, kindOf, levelOf, sayIt, template, type L } from './guide';
+import type { VoiceReport } from './voice';
 
 const api = window.api;
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -74,6 +75,77 @@ async function busy<R>(b: HTMLButtonElement | null, fn: () => Promise<R>): Promi
 
 /** Marca los [huecos] de una plantilla o de un ejemplo para que se vean de un vistazo. */
 const markBlanks = (s: string) => esc(s).replace(/\[[^\]]+\]/g, (m) => `<mark>${m}</mark>`);
+
+// ═══════════════════════════ IMÁGENES SENCILLAS: esquemas, anillos, barras y líneas de tiempo ═══════════════════════════
+/**
+ * El esquema de una buena respuesta, como una fila de tarjetas con icono, nombre y un ejemplo corto. Con `marks`, cada parte se
+ * pinta en verde (la tienes) o en rojo (falta), para ver de un vistazo qué le falta a tu respuesta.
+ */
+function flowHtml(q: Question, marks?: boolean[], compact = false) {
+  const steps = builderSteps(kindOf(q));
+  return `<div class="flow${compact ? ' compact' : ''}">${steps.map((s, i) => {
+    const m = marks?.[i];
+    return `${i ? '<span class="flow-arrow">→</span>' : ''}<div class="flow-step${m === true ? ' ok' : m === false ? ' bad' : ''}">
+      <span class="flow-ic">${s.icon}</span><b>${esc(s.name)}${m === true ? ' ✓' : m === false ? ' ✗' : ''}</b>
+      ${compact ? '' : `<small>${esc(s.example.replace(/^(E\.g\.|Ej\.:)\s*/, ''))}</small>`}</div>`;
+  }).join('')}</div>`;
+}
+/** Anillo con la nota (0-100). */
+const ringHtml = (score: number, label: string) => {
+  const cls = score >= 75 ? 'good' : score >= 50 ? 'mid' : 'low';
+  return `<div class="ring ${cls}" style="--p:${Math.max(0, Math.min(100, score))}"><div><b>${score}</b><small>${esc(label)}</small></div></div>`;
+};
+/** Barras horizontales: cuánto sacaste de cada criterio. */
+const barsHtml = (rows: { label: string; v: number; max: number }[]) => `<div class="cbars">${rows.map((r) => {
+  const pct = Math.round((100 * r.v) / Math.max(1, r.max));
+  return `<div class="cbar ${pct >= 75 ? 'good' : pct >= 50 ? 'mid' : 'low'}"><span>${esc(r.label)}</span><div class="meter"><i style="width:${pct}%"></i></div><small>${r.v}/${r.max}</small></div>`;
+}).join('')}</div>`;
+/** Línea de tiempo: cada tramo ocupa lo que dura (plan de clase, agenda). */
+const timelineHtml = (items: { label: string; min: number }[]) => {
+  const total = items.reduce((a, x) => a + x.min, 0) || 1;
+  let at = 0;
+  return `<div class="timeline">${items.map((x, i) => { const s = at; at += x.min; return `<div class="tl-seg c${i % 6}" style="flex:${Math.max(x.min, total * 0.06)}" title="${esc(x.label)} · ${s}–${at} min"><b>${esc(x.label)}</b><small>${x.min} min</small></div>`; }).join('')}</div>`;
+};
+
+// ---------- Tu voz y tu tono (al responder por voz) ----------
+/** Un medidor con la zona buena en verde y un punto donde estás tú. */
+const gauge = (value: number, lo: number, hi: number, min: number, max: number) => {
+  const pos = (v: number) => Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100));
+  return `<div class="gauge"><span class="zone" style="left:${pos(lo)}%;width:${pos(hi) - pos(lo)}%"></span><span class="dot" style="left:${pos(value)}%"></span></div>`;
+};
+function voiceHtml(v: VoiceReport) {
+  const lvl = (n: number) => (n >= 75 ? 'good' : n >= 50 ? 'mid' : 'low');
+  const rows = [
+    { k: 'pace', icon: '⏱️', name: T('Pace'), value: T('{n} words per minute', { n: v.wpm }), g: gauge(v.wpm, 110, 170, 40, 240),
+      tip: v.wpm < 110 ? T('A little slow: it can sound unsure. Try to keep going between ideas and leave the pauses for after the key points.')
+        : v.wpm > 170 ? T('Fast: the interviewer may lose details. Slow down a little and pause for a second after each key idea.')
+        : T('A clear, comfortable pace: easy to follow and confident.') },
+    { k: 'pauses', icon: '⏸️', name: T('Pauses'), value: T('{n} pauses · longest {s} s', { n: v.pauses, s: v.longest }), g: gauge(v.longPauses, 0, 1, 0, 5),
+      tip: v.longPauses > 1 ? T('Some long silences ({n}). It is fine to think, but say «let me think for a second» so the silence does not look like a blank.', { n: v.longPauses })
+        : v.pauses < 2 && v.active > 30 ? T('Almost no pauses: a short pause after each idea helps the listener and makes you sound calmer.')
+        : T('Good use of pauses: they give the listener time and make you sound in control.') },
+    { k: 'intonation', icon: '🎵', name: T('Intonation'), value: v.pitchHz ? T('{n} semitones of variation', { n: v.pitchVar }) : T('not enough voice to measure'), g: gauge(v.pitchVar, 1.5, 6, 0, 10),
+      tip: !v.pitchHz ? T('Speak a little longer and closer to the microphone to measure your intonation.')
+        : v.pitchVar < 1.5 ? T('Quite flat (monotone): it can sound bored or tired. Lift your voice on the words that matter, like the result and the numbers.')
+        : v.pitchVar > 6 ? T('Very changing: it can sound nervous. Keep a steady tone and stress only the key words.')
+        : T('Lively, natural intonation: you sound interested and engaged.') },
+    { k: 'volume', icon: '🔊', name: T('Volume'), value: T('{n} dB · varies {s} dB', { n: v.loudDb, s: v.loudVar }), g: gauge(v.loudDb, -38, -8, -60, 0),
+      tip: v.loudDb < -38 ? T('Quite quiet: it can sound shy. Sit up, get closer to the microphone and project your voice a bit more.')
+        : v.loudVar > 7 ? T('Your volume goes up and down a lot: keep it steady to the end of each sentence, without swallowing the last words.')
+        : T('Steady, clear volume: you sound sure of what you say.') },
+    { k: 'fillers', icon: '🧹', name: T('Fillers'), value: T('{n} per 100 words', { n: v.fillers }), g: gauge(v.fillers, 0, 3, 0, 10),
+      tip: v.fillers > 3 ? T('Many fillers ({list}). Replace them with a short silent pause: it sounds much more confident.', { list: v.fillerList.join(', ') })
+        : T('Few fillers: your speech sounds clean and prepared.') },
+  ];
+  const overall = v.score >= 75 ? T('Your voice sounds confident and easy to follow. Keep this tone in the real interview.')
+    : v.score >= 50 ? T('Your voice works, but a couple of details make you sound less sure than your words. Look at the tips below and try again out loud.')
+    : T('Your delivery is holding your answer back. Practice it out loud two or three times: pace, pauses and tone improve fast with repetition.');
+  return `<div class="voice-card">
+    <div class="voice-top">${ringHtml(v.score, T('voice'))}<div><h4>${esc(T('🎙️ Your voice and tone'))}</h4><p>${esc(overall)}</p>
+      <p class="muted small">${esc(T('{s} s recorded · {w} words · analysed on this PC, without AI. It measures how you sound, not what you say.', { s: v.seconds, w: v.words }))}</p></div></div>
+    ${rows.map((r) => `<div class="vrow ${lvl(v.parts[r.k as keyof VoiceReport['parts']])}"><span class="vic">${r.icon}</span><div class="vbody"><div class="vhead"><b>${esc(r.name)}</b><small>${esc(r.value)}</small></div>${r.g}<p>${esc(r.tip)}</p></div></div>`).join('')}
+  </div>`;
+}
 
 // ═══════════════════════════ EXPERIENCIA, NIVELES Y CELEBRACIONES ═══════════════════════════
 // Practicar suma puntos (responder, repasar tarjetas, acertar en el cuestionario, ensayar una clase…). Se guardan en este equipo.
@@ -152,7 +224,7 @@ function openPanel(tabId: string, focusId?: string) {
 }
 
 // ---------- Documentos: formulario del panel (pegar, importar o arrastrar archivos) ----------
-function bindDocForm(f: { kind: string; title: string; subject?: string; text: string; add: string; imp: string; msg: string }, after: (added: DocMeta[]) => void | Promise<void>) {
+function bindDocForm(f: { tab: PrepTab; kind: string; title: string; subject?: string; text: string; add: string; imp: string; msg: string }, after: (added: DocMeta[]) => void | Promise<void>) {
   const msg = $(f.msg);
   const say = (m: string, good = false) => { msg.textContent = m; msg.className = 'key-state ' + (good ? 'good' : 'muted'); };
   const kindVal = () => ($(f.kind) as HTMLInputElement).value;
@@ -161,7 +233,7 @@ function bindDocForm(f: { kind: string; title: string; subject?: string; text: s
     const text = $<HTMLTextAreaElement>(f.text).value;
     if (!text.trim()) { $(f.text).focus({ preventScroll: true }); return; }
     try {
-      const d = await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:docs:add', { kind: kindVal(), title: $<HTMLInputElement>(f.title).value, subject: subjectVal(), text }) as Promise<DocMeta>);
+      const d = await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:docs:add', { kind: kindVal(), title: $<HTMLInputElement>(f.title).value, subject: subjectVal(), text, tab: f.tab }) as Promise<DocMeta>);
       $<HTMLTextAreaElement>(f.text).value = ''; $<HTMLInputElement>(f.title).value = '';
       say(T('Added ✓'), true);
       await after(d ? [d] : []);
@@ -173,7 +245,7 @@ function bindDocForm(f: { kind: string; title: string; subject?: string; text: s
   };
   $<HTMLButtonElement>(f.imp).onclick = async (ev) => {
     try {
-      const r = await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:docs:import', kindVal(), subjectVal()) as Promise<{ added: DocMeta[]; errors: string[] }>);
+      const r = await busy(ev.currentTarget as HTMLButtonElement, () => api.invoke('prep:docs:import', kindVal(), subjectVal(), f.tab) as Promise<{ added: DocMeta[]; errors: string[] }>);
       if (r) await report(r);
     } catch (e) { say(errMsg(e)); }
   };
@@ -188,7 +260,7 @@ function bindDocForm(f: { kind: string; title: string; subject?: string; text: s
     zone.classList.remove('drop');
     const res: { added: DocMeta[]; errors: string[] } = { added: [], errors: [] };
     for (const file of [...(e.dataTransfer?.files ?? [])]) {
-      try { res.added.push(await api.invoke('prep:docs:importData', { name: file.name, kind: kindVal(), subject: subjectVal(), data: new Uint8Array(await file.arrayBuffer()) })); }
+      try { res.added.push(await api.invoke('prep:docs:importData', { name: file.name, kind: kindVal(), subject: subjectVal(), data: new Uint8Array(await file.arrayBuffer()), tab: f.tab })); }
       catch (err) { res.errors.push(`${file.name}: ${errMsg(err)}`); }
     }
     await report(res);
@@ -215,6 +287,88 @@ function renderDocs(box: HTMLElement, docs: DocMeta[], after: () => void, group 
   }));
 }
 
+// ═══════════════════════════ SESIONES ═══════════════════════════
+// Cada pestaña trabaja por sesiones: escribes (o pegas) tus datos, pulsas «Empezar sesión» y se usan en esa sesión. Con
+// «Nueva sesión» todo empieza de cero: el chat se vacía y los documentos de la sesión anterior se borran de este equipo.
+interface SetupField { key: string; label: () => string; placeholder: () => string; rows?: number; kind?: DocMeta['kind'] }
+interface SetupOpts { tab: PrepTab; title: () => string; intro: () => string; fields: SetupField[]; startLabel: () => string; start: (vals: Record<string, string>) => Promise<string> }
+
+function sessionSetup(chat: Chat, o: SetupOpts) {
+  const vals: Record<string, string> = {};
+  let have: DocMeta[] = [], started = false, summary = '';
+  const msg = chat.bot(() => started
+    ? `<div class="session-on"><b>${esc(T('▶ Session started'))}</b><p>${esc(summary)}</p></div>`
+    : `<div class="setup-card"><h4>${esc(o.title())}</h4><p class="muted small">${esc(o.intro())}</p>
+      ${have.length ? `<p class="small">${esc(T('Already in this session:'))} ${have.map((d) => `<span class="tag">${esc(d.title)} · ${esc(kindName(d.kind))}</span>`).join(' ')}</p>` : ''}
+      ${o.fields.map((f) => `<label class="sfield">${esc(f.label())}${f.rows
+        ? `<textarea data-f="${f.key}" rows="${f.rows}" placeholder="${esc(f.placeholder())}">${esc(vals[f.key] ?? '')}</textarea>`
+        : `<input data-f="${f.key}" placeholder="${esc(f.placeholder())}" value="${esc(vals[f.key] ?? '')}" />`}</label>`).join('')}
+      <div class="row">${btn('go', o.startLabel(), true)}</div>
+      <p class="muted small">${esc(T('The data you add here is used only in this session. «New session» (top right) starts again from zero.'))}</p></div>`,
+  (el) => {
+    el.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-f]').forEach((x) => x.addEventListener('input', () => { vals[x.dataset.f!] = x.value; }));
+    on(el, {
+      go: async (b) => {
+        if (started) return;
+        b.disabled = true;
+        try {
+          summary = await o.start(vals);
+          started = true;
+          msg.update();
+        } catch (e) { b.disabled = false; chat.error(errMsg(e)); }
+      },
+    });
+  });
+  void api.invoke('prep:session:info', o.tab).then((r: { docs: DocMeta[] }) => { have = r.docs; if (!started) msg.update(); }).catch(() => {});
+}
+
+/** Guarda en la sesión de la pestaña los textos de los campos que son documentos (los vacíos se ignoran). */
+async function saveFields(tab: PrepTab, fields: SetupField[], vals: Record<string, string>, subject = ''): Promise<DocMeta[]> {
+  const out: DocMeta[] = [];
+  for (const f of fields) {
+    const text = (vals[f.key] ?? '').trim();
+    if (f.kind && text) out.push(await api.invoke('prep:docs:add', { kind: f.kind, title: '', subject, text, tab }));
+  }
+  return out;
+}
+
+/** «Nueva sesión»: pide confirmación (dice cuántos documentos se borran), empieza de cero y vuelve a pintar la pestaña. */
+async function newSession(tab: PrepTab, reset: () => void) {
+  const info: { docs: DocMeta[] } = await api.invoke('prep:session:info', tab);
+  const n = info.docs.length;
+  const ask = n === 1 ? T('Start a new session from zero? The chat is cleared and the document of this session is deleted from this PC. Your points and review progress stay.')
+    : n ? T('Start a new session from zero? The chat is cleared and the {n} documents of this session are deleted from this PC. Your points and review progress stay.', { n })
+    : T('Start a new session from zero? The chat is cleared. Your points and review progress stay.');
+  if (!confirm(ask)) return;
+  await api.invoke('prep:session:new', tab);
+  reset();
+  toast(T('New session ✓'));
+}
+
+// ---------- Qué mira cada punto de la evaluación: nombre corto, por qué importa, cómo hacerlo y un ejemplo ----------
+function checkTitle(id: string): string {
+  return ({
+    length: T('Length'), s: T('Situation'), t: T('Task'), a: T('Action'), r: T('Result'), numbers: T('Numbers'), owner: T('Your role'),
+    keys: T('Key ideas'), hedges: T('Confident wording'), structure: T('Structure'), specific: T('Concrete example'),
+  } as Record<string, string>)[id] ?? id;
+}
+function checkHelp(id: string): { why: string; how: string; ex: string } | null {
+  switch (id) {
+    case 'length': return { why: T('Too short sounds unprepared; too long makes the listener lose the thread. One to two minutes is what interviewers expect.'), how: T('Give each part of the map one or two sentences. If you run long, cut the background and keep the actions and the result.'), ex: T('At my last job… My goal was… So I… As a result…') };
+    case 's': return { why: T('Without context, the interviewer cannot picture the problem or judge how hard it was.'), how: T('Start with where and when, and what was going on, in one sentence.'), ex: T('Last year, at a logistics company, our orders were arriving two days late.') };
+    case 't': return { why: T('It shows what was in your hands, so they can judge your responsibility.'), how: T('Say what you had to achieve or fix, starting with «My goal was…» or «I had to…».'), ex: T('My goal was to cut the delay to one day without hiring more people.') };
+    case 'a': return { why: T('This is the part they evaluate most: what YOU did, your decisions and your skills.'), how: T('Tell two or three concrete steps in the first person, with verbs like «I analysed», «I proposed», «I built».'), ex: T('I analysed where the orders stopped, proposed a new route and trained two colleagues to use it.') };
+    case 'r': return { why: T('A story without an ending leaves them wondering if it worked. The result is what they remember.'), how: T('Say how it ended and what changed thanks to you; add what you learned if it fits.'), ex: T('As a result, deliveries arrived on time and customer complaints dropped by half.') };
+    case 'numbers': return { why: T('Numbers make your result believable and easy to remember.'), how: T('Add how much, how many or how long. An estimate is fine if you say so.'), ex: T('We went from 48 to 24 hours, about 30% faster.') };
+    case 'owner': return { why: T('If you only say «we», they cannot tell what you did yourself.'), how: T('Use «I» for your own actions and «we» only for the team result.'), ex: T('I designed the plan; together we launched it in two weeks.') };
+    case 'keys': return { why: T('Each question has ideas the interviewer is listening for. Missing them makes the answer sound generic.'), how: T('Look at the ideas worth adding below and work in the ones that are true for you.'), ex: T('I listened to both sides, we agreed on a plan and I followed up every week.') };
+    case 'hedges': return { why: T('Words like «maybe», «kind of» or «um» make you sound unsure, even when you know the answer.'), how: T('Say your point directly. Replace a filler with a short silent pause.'), ex: T('I decided to change the process. (instead of «I kind of maybe changed the process»)') };
+    case 'structure': return { why: T('Signposts help the listener follow you and make you sound organized.'), how: T('Use simple connectors: first, then, because, for example, finally.'), ex: T('First, I checked the data. Then I talked to the team. Finally, we tested the change.') };
+    case 'specific': return { why: T('A real example is the proof that what you say is true.'), how: T('Add one short, real situation with a detail (a name, a place, a number).'), ex: T('For example, last month a client asked for a report in one day and I delivered it in four hours.') };
+    default: return null;
+  }
+}
+
 // ═══════════════════════════ PRÁCTICA DE PREGUNTAS (Entrevista y Coach › Ensayar) ═══════════════════════════
 interface PracticeCfg {
   chat: Chat; level: string; cat: string; lang: string; count: string;
@@ -223,7 +377,7 @@ interface PracticeCfg {
   intro: (n: number) => string;
   onStats?: (s: InterviewStats) => void; onGraded?: () => void; onEnd?: () => void;
 }
-interface Turn { i: number; answer?: string; fb?: Feedback; sug?: number; grade?: number; skipped?: boolean; retried?: boolean; secs?: number; q?: BotMsg; fbMsg?: BotMsg; hints?: number }
+interface Turn { i: number; answer?: string; fb?: Feedback; sug?: number; grade?: number; skipped?: boolean; retried?: boolean; secs?: number; q?: BotMsg; fbMsg?: BotMsg; hints?: number; voice?: VoiceReport }
 interface Ex { label: string; text: string }
 
 function makePractice(c: PracticeCfg) {
@@ -244,8 +398,9 @@ function makePractice(c: PracticeCfg) {
   const stop = (t: Turn) => { clearInterval(timer); t.secs = Math.floor((Date.now() - t0) / 1000); };
 
   const answerMode = (): Mode => ({
-    placeholder: () => T('Write your answer as if you were saying it out loud…'),
+    placeholder: () => T('Write your answer, or press the microphone and say it out loud…'),
     send: (text) => submit(text),
+    voice: { lang: () => plang(), onResult: (text, rep) => submit(text, rep) },
     note: (text) => {
       const n = words(text);
       if (!n) return T('Enter to send · Shift+Enter for a new line');
@@ -300,7 +455,9 @@ function makePractice(c: PracticeCfg) {
         <span class="grow"></span><span class="qtime" data-time>${mmss(at.secs ?? (live ? Math.floor((Date.now() - t0) / 1000) : 0))}</span>
         <span class="chip">${t.i + 1} / ${qs.length}</span></div>
       <div class="qtext">${esc(q.text)}</div>
-      ${how ? `<details class="tip howto"${live && q.level <= 2 ? ' open' : ''}><summary>${esc(T('How to answer'))}</summary>${how}</details>` : ''}
+      <p class="flow-title">${esc(T('🧭 How a good answer looks, step by step:'))}</p>
+      ${flowHtml(q, undefined, !live)}
+      ${how && live ? `<details class="tip howto"><summary>${esc(T('How to answer'))}</summary>${how}</details>` : ''}
       <details class="tip"><summary>${esc(T('What are they looking for?'))}</summary><p>${esc(q.tip)}</p></details>
       ${at.skipped ? `<p class="muted small">${esc(T('Skipped.'))}</p>` : live ? `
         <p class="help-title">${esc(T('Not sure what to say? Get help:'))}</p>
@@ -412,19 +569,21 @@ function makePractice(c: PracticeCfg) {
     b.disabled = false;
   }
 
-  async function submit(text: string) {
+  async function submit(text: string, voice?: VoiceReport) {
     const t = cur();
-    if (!t || !active) return;
+    if (!t || !active || t.answer !== undefined) return;
     t.answer = text;
+    if (voice) t.voice = voice;
     stop(t);
-    c.chat.me(text);
+    c.chat.me(text, !!voice);
+    if (voice) gainXp(3);                              // responder en voz alta vale un poco más
     t.q?.update();
     c.chat.setMode(waitMode());
     try {
       const r: { feedback: Feedback; grade: number } = await api.invoke('prep:iv:evaluate', { id: qs[t.i].id, answer: text });
       t.fb = r.feedback; t.sug = r.grade;
       for (const k of r.feedback.checks) if (!k.ok) { const e = misses.get(k.id) ?? { n: 0, msg: k.msg }; misses.set(k.id, { n: e.n + 1, msg: k.msg }); }
-    } catch (e) { c.chat.error(errMsg(e)); c.chat.setMode(answerMode(), text); return; }
+    } catch (e) { t.answer = undefined; c.chat.error(errMsg(e)); c.chat.setMode(answerMode(), text); return; }
     feedback(t);
     if (t.fb && t.fb.checks.length > 1) { gainXp(answerXp(t.fb.score)); if (t.fb.score >= 75) celebrate(); }
   }
@@ -436,7 +595,10 @@ function makePractice(c: PracticeCfg) {
   function feedback(t: Turn) {
     const msg: BotMsg = t.fbMsg = c.chat.bot(() => feedbackHtml(t), (el) => {
       el.querySelectorAll<HTMLButtonElement>('[data-g]').forEach((b) => (b.onclick = () => void grade(t, Number(b.dataset.g), msg, b)));
-      on(el, { retry: () => retry(t, msg) });
+      on(el, {
+        retry: () => retry(t, msg),
+        better: () => { if (t.answer && t.fb) retry(t, msg, improveAnswer(t.answer, t.fb.checks.filter((k) => !k.ok).map((k) => k.id), t.fb.misses, plang())); },
+      });
     }, async () => {
       if (t.answer === undefined || !t.fb) return;          // nueva evaluación de la misma respuesta, ya con la pregunta en el idioma nuevo
       try { t.fb = ((await api.invoke('prep:iv:evaluate', { id: qs[t.i].id, answer: t.answer })) as { feedback: Feedback }).feedback; } catch { /* se queda la anterior */ }
@@ -448,12 +610,39 @@ function makePractice(c: PracticeCfg) {
     let html = '';
     if (fb && fb.checks.length > 1) {
       const cls = fb.score >= 75 ? 'good' : fb.score >= 50 ? 'mid' : 'low';
+      const good = fb.checks.filter((k) => k.ok), bad = fb.checks.filter((k) => !k.ok).sort((a, b) => (b.max - b.points) - (a.max - a.points));
+      const secs = Math.round((fb.words / 130) * 60);
+      // 1) La nota y el mapa de tu respuesta (qué partes tiene y cuáles faltan)
+      const marks = fb.star ? [fb.star.s, fb.star.t, fb.star.a, fb.star.r] : undefined;
       html += `<p class="verdict ${cls}">${esc(fb.score >= 75 ? T('Strong answer! Keep this structure.') : fb.score >= 50 ? T('Good start. Add what is missing and try again.') : T('Needs work. Follow the structure below and try again.'))}</p>
-        ${scoreBar(fb.score, 100)}
-        <ul class="checks">${fb.checks.map((k) => `<li class="${k.ok ? 'ok' : 'bad'}"><span>${esc(k.msg)}</span><span class="pts">${k.points}/${k.max}</span></li>`).join('')}</ul>`;
-      if (fb.misses.length) html += `<div class="box"><h4>${esc(T('Ideas worth adding'))}</h4>${tags(fb.misses, 'bad')}</div>`;
+        <div class="fb-top">${ringHtml(fb.score, T('out of 100'))}<div class="fb-sum"><h4>${esc(T('Summary'))}</h4>
+          <p>${esc(T('Your answer has {w} words, about {s} seconds said out loud.', { w: fb.words, s: secs }))} ${esc(good.length ? T('It does well on {n} of the {m} points the checklist looks at.', { n: good.length, m: fb.checks.length }) : T('None of the points of the checklist is there yet, which is normal at the start.'))}
+          ${esc(bad.length ? T('The biggest gain now is: {x}', { x: checkTitle(bad[0].id) }) + (bad[1] ? T(', and then: {x}', { x: checkTitle(bad[1].id) }) : '') + '.' : T('There is nothing important missing: now work on saying it naturally.'))}</p></div></div>
+        ${marks ? `<p class="flow-title">${esc(T('🗺️ Map of your answer: green = it is there, red = it is missing'))}</p>${flowHtml(q, marks, true)}` : ''}
+        ${barsHtml(fb.checks.map((k) => ({ label: checkTitle(k.id), v: k.points, max: k.max })))}`;
+      // 2) Lo que ya funciona
+      if (good.length) html += `<div class="box good"><h4>${esc(T('✅ What already works'))}</h4><ul>${good.map((k) => `<li>${esc(k.msg)}</li>`).join('')}</ul></div>`;
+      // 3) Qué mejorar, explicado: por qué importa, cómo hacerlo y un ejemplo
+      if (bad.length) html += `<div class="box"><h4>${esc(T('🔧 What to improve, one by one'))}</h4>${bad.map((k) => {
+        const h = checkHelp(k.id);
+        return `<div class="improve"><b>${esc(k.msg)}</b>${h ? `<p><span class="lbl">${esc(T('Why it matters:'))}</span> ${esc(h.why)}</p><p><span class="lbl">${esc(T('How to do it:'))}</span> ${esc(h.how)}</p><p class="ex">«${esc(h.ex)}»</p>` : ''}</div>`;
+      }).join('')}</div>`;
+      if (fb.misses.length) html += `<div class="box"><h4>${esc(T('Ideas worth adding'))}</h4>${tags(fb.misses, 'bad')}<p class="muted small">${esc(T('Interviewers listen for these ideas in this kind of question. Mention the ones that are true for you.'))}</p></div>`;
       if (fb.hits.length) html += `<div class="box"><h4>${esc(T('Ideas you covered'))}</h4>${tags(fb.hits, 'ok')}</div>`;
+      // 4) Cómo te oiría quien entrevista
+      html += `<div class="box"><h4>${esc(T('👂 How an interviewer would hear it'))}</h4><p>${esc(fb.score >= 75
+        ? T('Clear and convincing: they can follow your story from start to end and they remember a concrete result. They will probably ask a follow-up question about the details, so be ready to go deeper.')
+        : fb.score >= 50 ? T('They understand what you mean, but some parts are vague. Interviewers fill gaps with doubts: if a step or a number is missing, they may think you were not really involved. Add the missing parts so they do not have to guess.')
+        : T('It is hard for them to see what you did and why it mattered. That is not a problem with your experience but with the way you tell it: follow the steps of the map, one or two sentences each, and it will change a lot.'))}</p></div>`;
+      // 5) Una versión más fuerte para practicar
+      if (t.answer && bad.length) {
+        const better = improveAnswer(t.answer, bad.map((k) => k.id), fb.misses, plang());
+        html += `<div class="box better"><h4>${esc(T('✨ A stronger version to practice'))}</h4><p>${markBlanks(better)}</p>
+          <p class="muted small">${esc(T('It is your answer plus what was missing. Replace each [blank] with your own facts and say it out loud.'))}</p>
+          ${t.grade === undefined && !t.retried ? `<div class="row">${btn('better', T('Practice this version'), true)}</div>` : ''}</div>`;
+      }
     }
+    if (t.voice) html += voiceHtml(t.voice);
     html += `<div class="box good"><h4>${esc(q.src === 'custom' ? T('Your model answer') : T('Structure of a strong answer'))}</h4><p>${esc(q.outline)}</p></div>`;
     if (t.grade !== undefined) return html + gradedLine(t.grade);
     if (t.retried) return html;
@@ -478,7 +667,7 @@ function makePractice(c: PracticeCfg) {
   }
 
   /** Otra vez la misma pregunta, con tu respuesta en la caja para mejorarla. */
-  function retry(t: Turn, msg: BotMsg) {
+  function retry(t: Turn, msg: BotMsg, text?: string) {
     if (!isLive(t) || t.grade !== undefined) return;
     t.retried = true;
     msg.update();
@@ -486,8 +675,12 @@ function makePractice(c: PracticeCfg) {
     turns.push(again);
     t.q?.update();                                     // vuelven las ayudas bajo la pregunta
     tick();
-    c.chat.setMode(answerMode(), t.answer);
+    const prefill = text ?? t.answer ?? '';
+    c.chat.setMode(answerMode(), prefill);
     c.chat.focus();
+    const a = prefill.indexOf('['), b = prefill.indexOf(']', a);     // con una versión con [huecos], se selecciona el primero
+    if (a >= 0 && b > a) c.chat.input.setSelectionRange(a, b + 1);
+    c.chat.grow();
   }
 
   function next() {
@@ -535,7 +728,9 @@ function makePractice(c: PracticeCfg) {
   }
 
   const run = () => start().catch((e) => c.chat.error(errMsg(e)));
-  return { run, relang, active: () => active };
+  /** Sesión nueva: se olvida la práctica en curso. */
+  const reset = () => { active = false; clearInterval(timer); qs = []; turns = []; scores.length = 0; misses.clear(); };
+  return { run, relang, reset, active: () => active };
 }
 
 // ═══════════════════════════ ENTREVISTA ═══════════════════════════
@@ -553,7 +748,7 @@ async function ivRefreshStats() {
 }
 
 async function ivDocs() {
-  const all: DocMeta[] = await api.invoke('prep:docs:list');
+  const all: DocMeta[] = await api.invoke('prep:docs:list', 'interview');
   renderDocs($('ivd-list'), all.filter((d) => ['cv', 'job', 'iq'].includes(d.kind)), () => void ivDocs(), false);
 }
 
@@ -609,7 +804,7 @@ async function ivProgress() {
 /** Sin práctica en marcha, lo que escribes se entiende así: un texto largo es un documento; uno corto, una orden sencilla. */
 async function ivDefaultSend(text: string) {
   ivChat.me(text);
-  if (words(text) >= 40) { offerSave(ivChat, text, [['job', T('Job posting')], ['cv', T('My CV')], ['iq', T('Question bank')]], async () => { await ivDocs(); await ivRefreshStats(); }); return; }
+  if (words(text) >= 40) { offerSave(ivChat, 'interview', text, [['job', T('Job posting')], ['cv', T('My CV')], ['iq', T('Question bank')]], async () => { await ivDocs(); await ivRefreshStats(); }); return; }
   const t = normW(text);
   if (/\b(start|go|practi|ready|begin|empez|comenz|practic|listo|vamos)/.test(t)) { void ivPractice.run(); return; }
   if (/(progress|progreso|score|nota|stat|racha|streak)/.test(t)) { void ivProgress(); return; }
@@ -619,7 +814,7 @@ async function ivDefaultSend(text: string) {
 }
 
 /** Un texto largo pegado en el chat: se pregunta qué es y se guarda en la biblioteca. */
-function offerSave(chat: Chat, text: string, kinds: [string, string][], after: () => Promise<void>, extra?: { label: () => string; run: () => void }) {
+function offerSave(chat: Chat, tab: PrepTab, text: string, kinds: [string, string][], after: () => Promise<void>, extra?: { label: () => string; run: () => void }) {
   let saved: DocMeta | null = null, chosen = '';
   const msg = chat.bot(() => saved
     ? p(T('Saved «{title}» as {kind} ✓', { title: saved.title, kind: kindName(chosen) }))
@@ -629,7 +824,7 @@ function offerSave(chat: Chat, text: string, kinds: [string, string][], after: (
     const acts: Record<string, () => void> = {};
     kinds.forEach(([k], i) => (acts['k' + i] = async () => {
       try {
-        saved = await api.invoke('prep:docs:add', { kind: k, title: '', subject: '', text });
+        saved = await api.invoke('prep:docs:add', { kind: k, title: '', subject: '', text, tab });
         chosen = k;
         msg.update();
         await after();
@@ -637,6 +832,29 @@ function offerSave(chat: Chat, text: string, kinds: [string, string][], after: (
     }));
     if (extra) acts.extra = () => extra.run();
     on(el, acts);
+  });
+}
+
+/** Bienvenida de Entrevista y el inicio de la sesión: pegas la oferta y tu CV (si quieres) y empieza la práctica. */
+function ivWelcome() {
+  ivChat.bot(() => `<h3>${esc(T('Interview practice'))}</h3>
+    ${p(T('I will ask you interview questions one at a time, from basic to advanced. Answer by writing or by voice (microphone button) and I will check your answer, your tone and show you how to make it stronger.'))}
+    ${p(T('Stuck? Under each question you have a picture of the structure, hints, an answer template, a step-by-step builder and example answers. Practicing earns you points and levels.'))}`);
+  const fields: SetupField[] = [
+    { key: 'job', kind: 'job', rows: 3, label: () => T('Job posting (optional)'), placeholder: () => T('Paste the job posting: the questions will be about this job') },
+    { key: 'cv', kind: 'cv', rows: 3, label: () => T('Your CV (optional)'), placeholder: () => T('Paste your CV: the questions will be about your experience') },
+  ];
+  sessionSetup(ivChat, {
+    tab: 'interview', fields,
+    title: () => T('Start an interview session'),
+    intro: () => T('Paste the job posting and your CV if you have them (or leave them empty for general questions), then press «Start session».'),
+    startLabel: () => T('▶ Start session'),
+    start: async (vals) => {
+      const saved = await saveFields('interview', fields, vals);
+      await ivDocs(); await ivRefreshStats();
+      void ivPractice.run();
+      return saved.length ? T('Using in this session: {list}.', { list: saved.map((d) => kindName(d.kind)).join(', ') }) : T('Using the general question bank (no CV or job posting in this session).');
+    },
   });
 }
 
@@ -654,11 +872,11 @@ function initInterview() {
     { label: () => T('My progress'), run: () => void ivProgress() },
     { label: () => T('Add documents'), run: () => openPanel('tab-interview', 'ivd-text') },
   ]);
-  ivChat.bot(() => `<h3>${esc(T('Interview practice'))}</h3>
-    ${p(T('I will ask you interview questions one at a time, from basic to advanced. Answer here as if you were speaking and I will check your answer and show you the structure of a strong one.'))}
-    ${p(T('Tip: add your CV and the job posting in the side panel and the questions will be about you.'))}
-    ${p(T('Stuck? Under each question you have hints, an answer template, a step-by-step builder and example answers. Practicing earns you points and levels.'))}`);
-  bindDocForm({ kind: 'ivd-kind', title: 'ivd-title', text: 'ivd-text', add: 'ivd-add', imp: 'ivd-import', msg: 'ivd-msg' }, async () => { await ivDocs(); await ivRefreshStats(); });
+  ivWelcome();
+  $('tab-interview').querySelector<HTMLButtonElement>('.new-session')!.onclick = () => void newSession('interview', () => {
+    ivPractice.reset(); ivChat.clear(); ivChat.setMode(null); ivWelcome(); void ivDocs(); void ivRefreshStats();
+  });
+  bindDocForm({ tab: 'interview', kind: 'ivd-kind', title: 'ivd-title', text: 'ivd-text', add: 'ivd-add', imp: 'ivd-import', msg: 'ivd-msg' }, async () => { await ivDocs(); await ivRefreshStats(); });
   sel('iv-lang').addEventListener('change', () => void ivRefreshStats());
   void ivDocs(); void ivRefreshStats();
 }
@@ -670,7 +888,7 @@ let libDocs: DocMeta[] = [];
 const STUDY_KINDS = ['notes', 'qa', 'assignment'];
 
 async function loadSubjects() {
-  libDocs = (await api.invoke('prep:docs:list')).filter((d: DocMeta) => STUDY_KINDS.includes(d.kind));
+  libDocs = (await api.invoke('prep:docs:list', 'study')).filter((d: DocMeta) => STUDY_KINDS.includes(d.kind));
   const subs = [...new Set(libDocs.map((d) => d.subject).filter(Boolean))].sort();
   if (subject && !subs.includes(subject)) subject = '';
   sel('st-subject').innerHTML = `<option value="">${esc(T('All subjects'))}</option>` + subs.map((s) => `<option value="${esc(s)}"${s === subject ? ' selected' : ''}>${esc(s)}</option>`).join('');
@@ -914,7 +1132,7 @@ async function stExplain(q: string, b: HTMLButtonElement) {
 async function stDefaultSend(text: string) {
   stChat.me(text);
   if (words(text) >= 60) {
-    offerSave(stChat, text, [['notes', T('Notes')], ['qa', T('Q&A')], ['assignment', T('Assignment')]], () => stRefresh(),
+    offerSave(stChat, 'study', text, [['notes', T('Notes')], ['qa', T('Q&A')], ['assignment', T('Assignment')]], () => stRefresh(),
       { label: () => T('Break it down as an assignment'), run: () => void stBreakdown(text) });
     return;
   }
@@ -977,6 +1195,31 @@ async function stBreakdown(text: string) {
   } catch (e) { stChat.error(errMsg(e)); }
 }
 
+/** Bienvenida de Estudio y el inicio de la sesión: pegas tus apuntes y empiezan las tarjetas. */
+function stWelcome() {
+  stChat.bot(() => `<h3>${esc(T('Study with your notes'))}</h3>
+    ${p(T('Ask me anything about your notes and I will find the passages that answer it. I can also quiz you with flashcards and multiple-choice questions made from them, or break down an assignment.'))}
+    ${p(T('Flashcards have hints, the quiz has a 50/50 lifeline and streak bonuses, and I can explain your notes in simple words.'))}`);
+  const fields: SetupField[] = [
+    { key: 'subject', label: () => T('Subject or exam (optional)'), placeholder: () => T('E.g. Biology, final exam') },
+    { key: 'notes', kind: 'notes', rows: 4, label: () => T('Your notes'), placeholder: () => T('Paste your notes or the material of the test (you can also drop files in the side panel)') },
+  ];
+  sessionSetup(stChat, {
+    tab: 'study', fields,
+    title: () => T('Start a study session'),
+    intro: () => T('Paste the notes of the subject or test you are preparing and press «Start session»: I will turn them into flashcards straight away.'),
+    startLabel: () => T('▶ Start session'),
+    start: async (vals) => {
+      const subj = (vals.subject ?? '').trim();
+      const saved = await saveFields('study', fields, vals, subj);
+      await stRefresh();
+      if (!libDocs.length) return T('There are no notes in this session yet: paste some above in a new session or add them in the side panel.');
+      void stcStart(false);
+      return saved.length ? T('Using in this session: {list}.', { list: saved.map((d) => d.title).join(', ') }) : T('Using the notes already in this session.');
+    },
+  });
+}
+
 function initStudy() {
   const root = $('tab-study').querySelector<HTMLElement>('.chat-main')!;
   stChat = new Chat(root, () => ({ placeholder: () => T('Ask your notes anything, e.g. how do muscle cells get their energy?'), send: stDefaultSend }));
@@ -987,11 +1230,12 @@ function initStudy() {
     { label: () => T('Break down an assignment'), run: () => stAssignPrompt() },
     { label: () => T('Add notes'), run: () => openPanel('tab-study', 'stl-text') },
   ]);
-  stChat.bot(() => `<h3>${esc(T('Study with your notes'))}</h3>
-    ${p(T('Ask me anything about your notes and I will find the passages that answer it. I can also quiz you with flashcards and multiple-choice questions made from them, or break down an assignment.'))}
-    ${p(T('Flashcards have hints, the quiz has a 50/50 lifeline and streak bonuses, and I can explain your notes in simple words.'))}
-    ${libDocs.length ? '' : p(T('Start by adding your notes in the side panel.'))}`);
-  bindDocForm({ kind: 'stl-kind', title: 'stl-title', subject: 'stl-subject', text: 'stl-text', add: 'stl-add', imp: 'stl-import', msg: 'stl-msg' }, () => stRefresh());
+  stWelcome();
+  $('tab-study').querySelector<HTMLButtonElement>('.new-session')!.onclick = () => void newSession('study', () => {
+    curCard = null; curQuiz = null; deck = []; subject = '';
+    stChat.clear(); stChat.setMode(null); stWelcome(); void stRefresh();
+  });
+  bindDocForm({ tab: 'study', kind: 'stl-kind', title: 'stl-title', subject: 'stl-subject', text: 'stl-text', add: 'stl-add', imp: 'stl-import', msg: 'stl-msg' }, () => stRefresh());
   sel('st-subject').addEventListener('change', (e) => {
     subject = (e.target as HTMLSelectElement).value;
     curCard = null; curQuiz = null; stChat.setMode(null);      // otra materia: tarjetas y cuestionario empiezan de cero
@@ -1005,6 +1249,7 @@ function initStudy() {
 // ═══════════════════════════ ENSEÑAR ═══════════════════════════
 let tcChat: Chat;
 let tcSubject = '';
+let tcHasNotes = false;
 let tcTopics: LessonTopic[] = [];
 let tcLast: { plan: LessonPlan; markdown: string; args: TcArgs } | null = null;
 interface TcArgs { subject: string; topic: string; minutes: number; audience: string }
@@ -1012,8 +1257,10 @@ const audName = (a: string) => (a === 'beginners' ? T('Beginners') : a === 'adva
 const tcArgs = (topic?: string): TcArgs => ({ subject: tcSubject, topic: topic ?? sel('tc-topic').value, minutes: Number(sel('tc-min').value), audience: sel('tc-aud').value });
 
 async function tcLoad() {
-  await loadSubjects();                              // también deja al día la lista de materias que comparte con Estudio
-  const docs = libDocs.filter((d) => d.kind === 'notes');
+  await loadSubjects();                              // la lista de materias (sugerencias) que comparte con Estudio
+  // Los apuntes de la sesión de Enseñar (cada pestaña tiene su sesión)
+  const docs = (await api.invoke('prep:docs:list', 'teach') as DocMeta[]).filter((d) => d.kind === 'notes' || d.kind === 'qa');
+  tcHasNotes = docs.length > 0;
   const subs = [...new Set(docs.map((d) => d.subject).filter(Boolean))].sort();
   if (tcSubject && !subs.includes(tcSubject)) tcSubject = '';
   sel('tc-subject').innerHTML = `<option value="">${esc(T('All subjects'))}</option>` + subs.map((s) => `<option value="${esc(s)}"${s === tcSubject ? ' selected' : ''}>${esc(s)}</option>`).join('');
@@ -1062,10 +1309,12 @@ async function tcPlan(args: TcArgs) {
 
 function planHtml(pl: LessonPlan) {
   const fit = pl.fit.verdict === 'long' ? T('Your notes for this topic take about {a} minutes to explain, and you have {b} for the explanation: choose a narrower topic or a longer class.', { a: pl.fit.spoken, b: pl.fit.direct })
-    : pl.fit.verdict === 'short' ? T('Your notes cover about {a} minutes of the {b} you have for the explanation: add examples or activities to your notes, or choose a wider topic.', { a: pl.fit.spoken, b: pl.fit.direct })
+    : pl.fit.verdict === 'short' ? (pl.fit.spoken < 2 ? T('Your notes cover less than 2 minutes of the {b} you have for the explanation: add examples or activities to your notes, or choose a wider topic.', { b: pl.fit.direct })
+      : T('Your notes cover about {a} minutes of the {b} you have for the explanation: add examples or activities to your notes, or choose a wider topic.', { a: pl.fit.spoken, b: pl.fit.direct }))
     : T('Your notes fit the {b} minutes of explanation (about {a} minutes of talking).', { a: pl.fit.spoken, b: pl.fit.direct });
   return `<h3>${esc(pl.title)}</h3>
     <div class="qhead"><span class="chip">${esc(T('{n} min', { n: pl.minutes }))}</span><span class="chip">${esc(audName(pl.audience))}</span>${pl.subject ? `<span class="chip hot">${esc(pl.subject)}</span>` : ''}</div>
+    <p class="flow-title">${esc(T('🕒 Your class at a glance'))}</p>${timelineHtml(pl.steps.map((s) => ({ label: s.phase, min: s.minutes })))}
     <p class="muted small">${esc(fit)} ${esc(T('This plan is built from your notes with fixed rules: adapt it to your class.'))}</p>
     <div class="box good"><h4>${esc(T('Objectives'))}</h4><p class="muted small">${esc(T('By the end of the lesson, students will be able to:'))}</p>${bullets(pl.objectives)}</div>
     ${pl.steps.map((s, i) => { const say = sayIt(s.phase); return `<div class="item-card"><h3>${i + 1}. ${esc(s.phase)} · ${esc(T('{n} min', { n: s.minutes }))}</h3>${bullets(s.points)}
@@ -1080,13 +1329,13 @@ function planHtml(pl: LessonPlan) {
 }
 
 /** Lo que escribes en Enseñar: un tema corto prepara una clase; una explicación larga (con un plan ya hecho) se compara con tus apuntes. */
-async function tcDefaultSend(text: string) {
-  tcChat.me(text);
+async function tcDefaultSend(text: string, voice?: VoiceReport) {
+  tcChat.me(text, !!voice);
   if (tcLast && words(text) >= 25) {
     const ideas = tcLast.plan.ideas;
     const c: Coverage = await api.invoke('prep:st:check', { answer: text, ideas });
-    tcChat.bot(() => `<h4 class="ask">${esc(T('Your explanation against your notes'))}</h4>${covHtml(c)}`);
-    gainXp(Math.round(c.pct / 10));
+    tcChat.bot(() => `<h4 class="ask">${esc(T('Your explanation against your notes'))}</h4>${covHtml(c)}${voice ? voiceHtml(voice) : ''}`);
+    gainXp(Math.round(c.pct / 10) + (voice ? 3 : 0));
     if (c.pct >= 80) celebrate();
     return;
   }
@@ -1114,7 +1363,7 @@ async function tcStudents() {
       <p>${esc(T('🙋 A student asks:'))}</p><div class="qtext">${esc(it.q)}</div>
       ${shown ? '' : `<div class="row">${btn('show', T('Show me a good answer'))}${btn('skip', T('Skip'))}</div>`}`,
     (el) => on(el, { show: () => { if (!shown) void answer(''); }, skip: () => { if (!shown) { shown = true; msg.update(); next(); } } }));
-    const answer = async (text: string) => {
+    const answer = async (text: string, voice?: VoiceReport) => {
       if (shown) return;
       shown = true; msg.update();
       tcChat.setMode(null);
@@ -1124,9 +1373,14 @@ async function tcStudents() {
       if (c && c.words >= 3) { pcts.push(c.pct); gainXp(1 + Math.round(c.pct / 20)); }
       tcChat.bot(() => `${c && c.words >= 3 ? covHtml(c) : ''}
         <div class="box good"><h4>${esc(T('A good answer from your notes'))}</h4><p>${esc(good || T('Your notes do not answer this one: it is a good question to prepare before class.'))}</p></div>
+        ${voice ? voiceHtml(voice) : ''}
         <div class="row">${btn('next', i + 1 < items.length ? T('Next question') : T('Finish'), true)}</div>`, (el) => on(el, { next: () => next() }));
     };
-    tcChat.setMode({ placeholder: () => T('Answer the student as you would in class…'), send: (text) => { tcChat.me(text); void answer(text); } });
+    tcChat.setMode({
+      placeholder: () => T('Answer the student as you would in class…'),
+      send: (text) => { tcChat.me(text); void answer(text); },
+      voice: { lang: () => getLang(), onResult: (text, rep) => { tcChat.me(text, true); void answer(text, rep); } },
+    });
     tcChat.focus();
     let moved = false;
     const next = () => { if (moved) return; moved = true; if (i + 1 < items.length) ask(i + 1); else end(); };
@@ -1143,11 +1397,37 @@ async function tcStudents() {
   ask(0);
 }
 
+/** Bienvenida de Enseñar y el inicio de la sesión: pegas lo que vas a enseñar y se prepara la clase. */
+function tcWelcome() {
+  tcChat.bot(() => `<h3>${esc(T('Prepare a class'))}</h3>
+    ${p(T('Tell me a topic from your notes, or choose one in the side panel, and I will build a lesson plan: objectives, a minute-by-minute plan, questions to ask, an exit ticket and follow-up tasks. Then you can rehearse your explanation here.'))}
+    ${p(T('Each step of the plan comes with phrases you could say, and a student can ask you questions so you practice answering them. You can rehearse by voice too.'))}`);
+  const fields: SetupField[] = [
+    { key: 'subject', label: () => T('Subject (optional)'), placeholder: () => T('E.g. Biology') },
+    { key: 'notes', kind: 'notes', rows: 4, label: () => T('What you are going to teach'), placeholder: () => T('Paste your notes about the topic (titles like «# Photosynthesis» become topics)') },
+  ];
+  sessionSetup(tcChat, {
+    tab: 'teach', fields,
+    title: () => T('Start a class session'),
+    intro: () => T('Paste the notes of the class you are going to give and press «Start session»: I will prepare the lesson plan straight away.'),
+    startLabel: () => T('▶ Start session'),
+    start: async (vals) => {
+      const subj = (vals.subject ?? '').trim();
+      const saved = await saveFields('teach', fields, vals, subj);
+      await tcLoad();
+      if (!tcHasNotes) return T('There are no notes in this session yet: paste some above in a new session or add them in the side panel.');
+      void tcPlan(tcArgs(''));
+      return saved.length ? T('Using in this session: {list}.', { list: saved.map((d) => d.title).join(', ') }) : T('Using the notes already in this session.');
+    },
+  });
+}
+
 function initTeach() {
   const root = $('tab-teach').querySelector<HTMLElement>('.chat-main')!;
   tcChat = new Chat(root, () => ({
     placeholder: () => (tcLast ? T('Explain the topic to rehearse it, or type another topic') : T('Type a topic from your notes, e.g. photosynthesis')),
-    send: tcDefaultSend,
+    send: (text) => tcDefaultSend(text),
+    voice: { lang: () => getLang(), onResult: (text, rep) => tcDefaultSend(text, rep) },
   }));
   tcChat.setChips([
     { label: () => T('Prepare the class'), run: () => void tcPlan(tcArgs()), primary: true },
@@ -1155,12 +1435,14 @@ function initTeach() {
     { label: () => T('Practice student questions'), run: () => void tcStudents() },
     { label: () => T('Add notes'), run: () => openPanel('tab-teach', 'tcn-text') },
   ]);
-  tcChat.bot(() => `<h3>${esc(T('Prepare a class'))}</h3>
-    ${p(T('Tell me a topic from your notes, or choose one in the side panel, and I will build a lesson plan: objectives, a minute-by-minute plan, questions to ask, an exit ticket and follow-up tasks. Then you can rehearse your explanation here.'))}
-    ${p(T('Each step of the plan comes with phrases you could say, and a student can ask you questions so you practice answering them.'))}`);
+  tcWelcome();
+  $('tab-teach').querySelector<HTMLButtonElement>('.new-session')!.onclick = () => void newSession('teach', () => {
+    tcLast = null; tcSubject = '';
+    tcChat.clear(); tcChat.setMode(null); tcWelcome(); void tcLoad();
+  });
   $('tc-go').onclick = () => void tcPlan(tcArgs());
   sel('tc-subject').addEventListener('change', (e) => { tcSubject = (e.target as HTMLSelectElement).value; void tcLoad(); });
-  bindDocForm({ kind: 'tcn-kind', title: 'tcn-title', subject: 'tcn-subject', text: 'tcn-text', add: 'tcn-add', imp: 'tcn-import', msg: 'tcn-msg' }, () => tcLoad());
+  bindDocForm({ tab: 'teach', kind: 'tcn-kind', title: 'tcn-title', subject: 'tcn-subject', text: 'tcn-text', add: 'tcn-add', imp: 'tcn-import', msg: 'tcn-msg' }, () => tcLoad());
   void tcLoad();
 }
 
@@ -1236,6 +1518,7 @@ async function coAgenda(text: string) {
 function agendaHtml(pl: AgendaPlan) {
   let at = 0;
   return `<h3>${esc(pl.title)}</h3>
+    <p class="flow-title">${esc(T('🕒 Your meeting at a glance'))}</p>${timelineHtml(pl.items.map((it) => ({ label: it.title, min: it.minutes })))}
     <div class="box good"><h4>${esc(T('Agenda'))}</h4>${pl.items.map((it) => { const s = at; at += it.minutes; return `<div class="doc-row"><span class="chip">${s}–${at} min</span><div class="grow"><div class="t">${esc(it.title)}</div>${it.note ? `<small>${esc(it.note)}</small>` : ''}</div></div>`; }).join('')}</div>
     <div class="box"><h4>${esc(T('How to open'))}</h4>${pl.opening.map((x) => `<p>«${esc(x)}»</p>`).join('')}</div>
     <div class="box"><h4>${esc(T('Useful questions'))}</h4>${bullets(pl.questions)}</div>
@@ -1261,9 +1544,32 @@ function initCoach() {
     { label: () => T('Rehearse a situation'), run: () => void coPractice.run() },
     { label: () => T('Options'), run: () => openPanel('tab-coach') },
   ]);
+  coWelcome();
+  $('tab-coach').querySelector<HTMLButtonElement>('.new-session')!.onclick = () => void newSession('coach', () => {
+    coPractice.reset(); coChat.clear(); coChat.setMode(null); coWelcome();
+  });
+}
+
+/** Bienvenida de Coach y el inicio de la sesión: el objetivo y los temas de tu próxima reunión. */
+function coWelcome() {
   coChat.bot(() => `<h3>${esc(T('Meeting coach'))}</h3>
-    ${p(T('I can show you how you come across in your saved meetings, build a timed agenda for your next one, or rehearse typical situations with you: being interrupted, disagreeing, giving bad news…'))}
-    ${p(T('Write the goal of your next meeting below to get started.'))}`);
+    ${p(T('I can show you how you come across in your saved meetings, build a timed agenda for your next one, or rehearse typical situations with you: being interrupted, disagreeing, giving bad news…'))}`);
+  const fields: SetupField[] = [
+    { key: 'goal', label: () => T('Goal of the meeting'), placeholder: () => T('E.g. decide the launch date') },
+    { key: 'topics', rows: 3, label: () => T('Topics (one per line, optional)'), placeholder: () => T('E.g. Budget, risks, next steps') },
+  ];
+  sessionSetup(coChat, {
+    tab: 'coach', fields,
+    title: () => T('Start a meeting session'),
+    intro: () => T('Write the goal of your next meeting and its topics and press «Start session»: I will build the agenda, and then you can rehearse what to say.'),
+    startLabel: () => T('▶ Start session'),
+    start: async (vals) => {
+      const goal = (vals.goal ?? '').trim();
+      if (!goal) throw new Error(T('Write the goal of the meeting first.'));
+      void coAgenda([goal, ...(vals.topics ?? '').split('\n')].join('\n'));
+      return T('Meeting: {g}', { g: goal });
+    },
+  });
 }
 
 // ═══════════════════════════ INICIO Y CAMBIO DE IDIOMA ═══════════════════════════

@@ -71,3 +71,57 @@ test('ejemplos con IA: el CV solo viaja si se pide, y la respuesta se lee aunque
   const ask = explainRequest('What makes ATP?', ['Notes › Cells: mitochondria make ATP'], 'en');
   assert.match(ask.messages[0].content, /\[1\] Notes › Cells/);
 });
+
+import { improveAnswer as improve } from '../src/renderer/guide';
+import { keyLabel } from '../src/key-labels';
+import { analyzeVoice, SR } from '../src/renderer/voice';
+
+test('etiquetas de las ideas clave bien escritas (con tildes y palabras completas)', () => {
+  assert.equal(keyLabel('communicate|comunicar|comunicacion', 'es'), 'comunicar');
+  assert.equal(keyLabel('feedback|retroalimentacion|comentario', 'es'), 'retroalimentación');
+  assert.equal(keyLabel('noticed|note|detecte', 'es'), 'lo que detectaste');
+  assert.equal(keyLabel('proposed|propuse|propuesta', 'es'), 'tu propuesta');
+  assert.equal(keyLabel('responsib|responsabilidad', 'en'), 'responsibility');
+  assert.equal(keyLabel('kubernetes', 'es'), 'kubernetes');                // habilidad del CV: tal cual
+});
+
+test('versión más fuerte: tu respuesta + lo que falta, con [huecos], en el idioma de la práctica', () => {
+  const es = improve('Hice un sistema para el equipo', ['s', 'r', 'numbers'], [], 'es');
+  assert.match(es, /^Pasó en \[empresa o centro\]/);                    // la situación va delante
+  assert.match(es, /Hice un sistema para el equipo\. Como resultado, \[/);
+  assert.match(es, /En cifras: \[/);
+  const en = improve('I fixed it.', ['keys', 'length'], ['monitoring', 'impact'], 'en');
+  assert.match(en, /^I fixed it\. I would also mention \[monitoring, impact\]\. What I learned/);
+  assert.equal(improve('Done.', [], [], 'en'), 'Done.');
+});
+
+// Voz sintética: tramos con tono (y entonación que sube y baja) separados por silencios
+function synth(parts: { s: number; f0: number; vib: number }[], gap: number): Float32Array {
+  const out: number[] = [];
+  for (const p of parts) {
+    let ph = 0;
+    for (let i = 0; i < p.s * SR; i++) {
+      const f = p.f0 * Math.pow(2, (p.vib * Math.sin((2 * Math.PI * i) / (SR * 0.8))) / 12);   // ±vib semitonos
+      ph += (2 * Math.PI * f) / SR;
+      out.push(0.2 * (Math.sin(ph) + 0.5 * Math.sin(2 * ph)));
+    }
+    for (let i = 0; i < gap * SR; i++) out.push(0.0005 * Math.sin(i));
+  }
+  return Float32Array.from(out);
+}
+
+test('análisis de la voz: ritmo, pausas, entonación y muletillas', () => {
+  const words = Array(36).fill('palabra').join(' ');
+  const lively = analyzeVoice(synth([{ s: 4, f0: 150, vib: 4 }, { s: 4, f0: 150, vib: 4 }, { s: 4, f0: 150, vib: 4 }], 0.8), words);
+  assert.ok(Math.abs(lively.pitchHz - 150) < 25, `tono ${lively.pitchHz}`);
+  assert.ok(lively.pitchVar > 1.5, `variación ${lively.pitchVar}`);
+  assert.ok(lively.pauses >= 2);
+  assert.ok(lively.wpm > 120 && lively.wpm < 200, `ritmo ${lively.wpm}`);
+  const flat = analyzeVoice(synth([{ s: 6, f0: 150, vib: 0 }], 0.2), words);
+  assert.ok(flat.pitchVar < 1, `monótona ${flat.pitchVar}`);
+  assert.ok(flat.parts.intonation < lively.parts.intonation);
+  const um = analyzeVoice(synth([{ s: 4, f0: 150, vib: 3 }], 0.2), 'eh bueno este yo eh trabajé um en eso o sea');
+  assert.ok(um.fillers > 3 && um.fillerList.includes('eh'));
+  const silence = analyzeVoice(new Float32Array(SR * 2), '');
+  assert.equal(silence.score, 0);
+});

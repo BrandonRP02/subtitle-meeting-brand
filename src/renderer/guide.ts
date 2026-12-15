@@ -1,6 +1,7 @@
 // Ayudas SIN IA para no empezar en blanco: plantillas de respuesta con huecos, un constructor paso a paso que arma la respuesta
 // contigo, pistas que se revelan poco a poco, frases para dar una clase y los niveles de experiencia. Todo puro (sin DOM).
 import { T } from '../i18n';
+import { keyLabel } from '../key-labels';
 
 export type Kind = 'star' | 'intro' | 'situational' | 'closing' | 'meeting' | 'generic';
 export type L = 'en' | 'es';
@@ -33,41 +34,41 @@ export const template = (k: Kind, lang: L) => TEMPLATES[lang][k];
 export const blanks = (s: string) => (s.match(/\[[^\]]+\]/g) ?? []).length;
 
 // ---------- Constructor paso a paso: te pregunta cada parte y une tus frases con conectores del idioma de la práctica ----------
-export interface Step { ask: string; example: string; lead: Record<L, string> }
+export interface Step { name: string; icon: string; ask: string; example: string; lead: Record<L, string> }
 
 /** Los pasos según el tipo de pregunta. La pregunta de cada paso y su ejemplo, en el idioma de la interfaz. */
 export function builderSteps(k: Kind): Step[] {
   switch (k) {
     case 'star': return [
-      { ask: T('Situation: where were you and what was going on? One or two sentences.'), example: T('E.g. At my last job, two systems did not share data and the team copied it by hand.'), lead: { en: '', es: '' } },
-      { ask: T('Task: what did you have to achieve or solve?'), example: T('E.g. I had to automate the hand-off between them.'), lead: { en: 'My goal was clear:', es: 'Mi objetivo era claro:' } },
-      { ask: T('Action: what did YOU do, step by step?'), example: T('E.g. I designed a webhook, added retries and logged every call.'), lead: { en: 'So', es: 'Así que' } },
-      { ask: T('Result: how did it end? Add a number if you can.'), example: T('E.g. We saved 6 hours a week and stopped losing requests.'), lead: { en: 'As a result,', es: 'Como resultado,' } },
+      { name: T('Situation'), icon: '📍', ask: T('Situation: where were you and what was going on? One or two sentences.'), example: T('E.g. At my last job, two systems did not share data and the team copied it by hand.'), lead: { en: '', es: '' } },
+      { name: T('Task'), icon: '🎯', ask: T('Task: what did you have to achieve or solve?'), example: T('E.g. I had to automate the hand-off between them.'), lead: { en: 'My goal was clear:', es: 'Mi objetivo era claro:' } },
+      { name: T('Action'), icon: '🛠️', ask: T('Action: what did YOU do, step by step?'), example: T('E.g. I designed a webhook, added retries and logged every call.'), lead: { en: 'So', es: 'Así que' } },
+      { name: T('Result'), icon: '🏆', ask: T('Result: how did it end? Add a number if you can.'), example: T('E.g. We saved 6 hours a week and stopped losing requests.'), lead: { en: 'As a result,', es: 'Como resultado,' } },
     ];
     case 'intro': return [
-      { ask: T('Present: who are you professionally today?'), example: T('E.g. I am a backend developer with three years of experience building APIs.'), lead: { en: '', es: '' } },
-      { ask: T('Past: one achievement that fits this job.'), example: T('E.g. At Acme I automated billing and cut errors by half.'), lead: { en: 'One thing I am proud of:', es: 'Un logro del que estoy orgulloso:' } },
-      { ask: T('Future: why do you want this job now?'), example: T('E.g. I want to grow in automation, which is the core of this role.'), lead: { en: 'That is why', es: 'Por eso' } },
+      { name: T('Present'), icon: '👤', ask: T('Present: who are you professionally today?'), example: T('E.g. I am a backend developer with three years of experience building APIs.'), lead: { en: '', es: '' } },
+      { name: T('Past'), icon: '📚', ask: T('Past: one achievement that fits this job.'), example: T('E.g. At Acme I automated billing and cut errors by half.'), lead: { en: 'One thing I am proud of:', es: 'Un logro del que estoy orgulloso:' } },
+      { name: T('Future'), icon: '🚀', ask: T('Future: why do you want this job now?'), example: T('E.g. I want to grow in automation, which is the core of this role.'), lead: { en: 'That is why', es: 'Por eso' } },
     ];
     case 'situational': return [
-      { ask: T('Clarify: what is the goal, and what would you check first?'), example: T('E.g. I would first ask what the deadline is and who is affected.'), lead: { en: '', es: '' } },
-      { ask: T('Plan: which steps would you take, in order?'), example: T('E.g. I would list the tasks, rank them by impact and agree on priorities.'), lead: { en: 'Then', es: 'Después,' } },
-      { ask: T('Check: how would you know it worked, and what is the main risk?'), example: T('E.g. I would review the results after a week; the risk is missing a key task.'), lead: { en: 'To check it worked,', es: 'Para comprobar que funcionó,' } },
+      { name: T('Clarify'), icon: '🔍', ask: T('Clarify: what is the goal, and what would you check first?'), example: T('E.g. I would first ask what the deadline is and who is affected.'), lead: { en: '', es: '' } },
+      { name: T('Plan'), icon: '🗺️', ask: T('Plan: which steps would you take, in order?'), example: T('E.g. I would list the tasks, rank them by impact and agree on priorities.'), lead: { en: 'Then', es: 'Después,' } },
+      { name: T('Check'), icon: '✅', ask: T('Check: how would you know it worked, and what is the main risk?'), example: T('E.g. I would review the results after a week; the risk is missing a key task.'), lead: { en: 'To check it worked,', es: 'Para comprobar que funcionó,' } },
     ];
     case 'closing': return [
-      { ask: T('A question about the team or its challenges.'), example: T('E.g. What is the biggest challenge the team faces this year?'), lead: { en: '', es: '' } },
-      { ask: T('A question about the next steps of the process.'), example: T('E.g. What are the next steps after this interview?'), lead: { en: 'Also,', es: 'Además,' } },
-      { ask: T('Why you fit, in one sentence.'), example: T('E.g. My experience with automation fits what you need.'), lead: { en: 'Thank you, I am excited about this role because', es: 'Gracias, me entusiasma este puesto porque' } },
+      { name: T('The team'), icon: '🤝', ask: T('A question about the team or its challenges.'), example: T('E.g. What is the biggest challenge the team faces this year?'), lead: { en: '', es: '' } },
+      { name: T('Next steps'), icon: '➡️', ask: T('A question about the next steps of the process.'), example: T('E.g. What are the next steps after this interview?'), lead: { en: 'Also,', es: 'Además,' } },
+      { name: T('Why you fit'), icon: '🙏', ask: T('Why you fit, in one sentence.'), example: T('E.g. My experience with automation fits what you need.'), lead: { en: 'Thank you, I am excited about this role because', es: 'Gracias, me entusiasma este puesto porque' } },
     ];
     case 'meeting': return [
-      { ask: T('Your main point, in one sentence.'), example: T('E.g. I think we should launch to one team first.'), lead: { en: '', es: '' } },
-      { ask: T('One reason or fact that supports it.'), example: T('E.g. Last month the pilot reduced errors by 30%.'), lead: { en: 'The reason is that', es: 'El motivo es que' } },
-      { ask: T('The next step: who does what, and by when?'), example: T('E.g. I will send the plan to everyone by Friday.'), lead: { en: 'As a next step,', es: 'Como siguiente paso,' } },
+      { name: T('Main point'), icon: '💡', ask: T('Your main point, in one sentence.'), example: T('E.g. I think we should launch to one team first.'), lead: { en: '', es: '' } },
+      { name: T('Reason'), icon: '📊', ask: T('One reason or fact that supports it.'), example: T('E.g. Last month the pilot reduced errors by 30%.'), lead: { en: 'The reason is that', es: 'El motivo es que' } },
+      { name: T('Next step'), icon: '📅', ask: T('The next step: who does what, and by when?'), example: T('E.g. I will send the plan to everyone by Friday.'), lead: { en: 'As a next step,', es: 'Como siguiente paso,' } },
     ];
     default: return [
-      { ask: T('Your main idea, in one sentence.'), example: T('E.g. I learn fast and I like to solve problems.'), lead: { en: '', es: '' } },
-      { ask: T('An example or a fact that proves it.'), example: T('E.g. In my last project I learned a new tool in a week and used it to fix a bug.'), lead: { en: 'For example,', es: 'Por ejemplo,' } },
-      { ask: T('Why it matters for this job.'), example: T('E.g. This job changes fast, so learning quickly helps the team.'), lead: { en: 'That is why', es: 'Por eso' } },
+      { name: T('Main idea'), icon: '💡', ask: T('Your main idea, in one sentence.'), example: T('E.g. I learn fast and I like to solve problems.'), lead: { en: '', es: '' } },
+      { name: T('Example'), icon: '📌', ask: T('An example or a fact that proves it.'), example: T('E.g. In my last project I learned a new tool in a week and used it to fix a bug.'), lead: { en: 'For example,', es: 'Por ejemplo,' } },
+      { name: T('Why it matters'), icon: '🎯', ask: T('Why it matters for this job.'), example: T('E.g. This job changes fast, so learning quickly helps the team.'), lead: { en: 'That is why', es: 'Por eso' } },
     ];
   }
 }
@@ -95,8 +96,49 @@ export function assemble(parts: string[], leads: string[]): string {
   return out.join(' ');
 }
 
-/** Las ideas clave de una pregunta, en el idioma pedido ("english|español|raíz": la 1.ª es inglés, la 2.ª español). */
-export const keyLabels = (keys: string[], lang: L) => keys.map((k) => k.split('|')[lang === 'es' ? 1 : 0] ?? k.split('|')[0]).filter(Boolean);
+// ---------- Una versión más fuerte de TU respuesta: lo que falta se añade con [huecos] para que lo completes ----------
+const ADD: Record<L, Record<string, string>> = {
+  en: {
+    s: 'It happened at [company or school] when [what was going on].',
+    t: 'My goal was to [what you had to achieve].',
+    a: 'Specifically, I [the first thing you did], then I [the second thing], and finally I [the third thing].',
+    r: 'As a result, [what changed thanks to you].',
+    numbers: 'In numbers: [how much, how many or how long, e.g. 30% faster or 5 hours a week].',
+    specific: 'For example, [one concrete situation, name or number].',
+    structure: 'In short: first [your main point], then [the reason], and finally [the result or the next step].',
+    keys: 'I would also mention [{list}].',
+    length: 'What I learned from it is [one lesson you would apply in this job].',
+  },
+  es: {
+    s: 'Pasó en [empresa o centro] cuando [qué estaba pasando].',
+    t: 'Mi objetivo era [lo que tenías que lograr].',
+    a: 'En concreto, [lo primero que hiciste], después [lo segundo] y, por último, [lo tercero].',
+    r: 'Como resultado, [qué cambió gracias a ti].',
+    numbers: 'En cifras: [cuánto, cuántos o cuánto tiempo, p. ej. un 30 % más rápido o 5 horas a la semana].',
+    specific: 'Por ejemplo, [una situación, un nombre o una cifra concreta].',
+    structure: 'En resumen: primero [tu idea principal], después [el motivo] y, por último, [el resultado o el siguiente paso].',
+    keys: 'También mencionaría [{list}].',
+    length: 'Lo que aprendí es [una lección que aplicarías en este puesto].',
+  },
+};
+
+/**
+ * Tu respuesta + lo que le falta, en el idioma de la práctica. `fails`: las comprobaciones que no pasaron
+ * (length, s, t, a, r, numbers, keys, structure, specific…). La situación que falte va delante; lo demás, detrás.
+ */
+export function improveAnswer(answer: string, fails: string[], misses: string[], lang: L): string {
+  const a = ADD[lang], has = (id: string) => fails.includes(id);
+  const before = has('s') ? [a.s] : [];
+  const after: string[] = [];
+  for (const id of ['t', 'a', 'r', 'numbers', 'specific', 'structure']) if (has(id)) after.push(a[id]);
+  if (has('keys') && misses.length) after.push(a.keys.replace('{list}', misses.slice(0, 3).join(', ')));
+  if (has('length') && after.length < 2) after.push(a.length);
+  const body = answer.trim().replace(/\s+/g, ' ');
+  return [...before, body + (/[.!?…]$/.test(body) ? '' : '.'), ...after].join(' ');
+}
+
+/** Las ideas clave de una pregunta, en el idioma pedido y bien escritas (ver key-labels.ts). */
+export const keyLabels = (keys: string[], lang: L) => keys.map((k) => keyLabel(k, lang)).filter(Boolean);
 
 // ---------- Pistas de las tarjetas: primero la forma, luego el comienzo ----------
 /** 1: número de palabras y primera letra · 2: la primera mitad, con el resto en huecos. */

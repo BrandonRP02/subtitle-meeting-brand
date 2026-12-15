@@ -263,3 +263,34 @@ test('cambio de idioma a mitad de una práctica: las mismas preguntas en el idio
     } finally { await call('prep:docs:delete', notes.id); }
   } finally { setLang('en'); }
 });
+
+test('sesiones: cada pestaña ve solo los documentos de su sesión y «Nueva sesión» empieza de cero', async () => {
+  // Los documentos de antes de las sesiones (sin pestaña) valen en la primera sesión de cada pestaña
+  const legacyNotes = await call('prep:docs:add', { kind: 'notes', title: 'Old notes', text: '# Old topic\nOld notes about cells and energy in the body.' });
+  const legacyCv = await call('prep:docs:add', { kind: 'cv', title: 'Old CV', text: 'Old CV text with SQL experience and five years at Acme.' });
+  assert.ok((await call('prep:docs:list', 'study')).some((d: { id: string }) => d.id === legacyNotes.id));
+  assert.ok((await call('prep:docs:list', 'teach')).some((d: { id: string }) => d.id === legacyNotes.id));
+  // Lo que se añade en una pestaña queda en su sesión: los apuntes de Enseñar no aparecen en Estudio
+  const job = await call('prep:docs:add', { kind: 'job', text: 'Data Analyst\nWe need SQL and Python for dashboards.', tab: 'interview' });
+  const teachNotes = await call('prep:docs:add', { kind: 'notes', text: '# Fractions\nA fraction is a part of a whole.', tab: 'teach' });
+  assert.equal(job.tab, 'interview');
+  assert.ok((await call('prep:docs:list', 'interview')).some((d: { id: string }) => d.id === job.id));
+  assert.ok(!(await call('prep:docs:list', 'study')).some((d: { id: string }) => d.id === teachNotes.id));
+  const info = await call('prep:session:info', 'interview');
+  assert.ok(info.startedAt > 0 && info.docs.length >= 2);
+  // Nueva sesión de Entrevista: se borran la oferta de la sesión y el CV de antes (ya no lo usa ninguna pestaña)
+  const r = await call('prep:session:new', 'interview');
+  assert.ok(r.removed >= 2);
+  assert.equal((await call('prep:docs:list', 'interview')).length, 0);
+  const all = (await call('prep:docs:list')).map((d: { id: string }) => d.id);
+  assert.ok(!all.includes(job.id) && !all.includes(legacyCv.id));
+  assert.ok(all.includes(legacyNotes.id));                            // los apuntes de antes siguen (Estudio y Enseñar aún los usan)
+  // Nueva sesión de Enseñar: sus apuntes se borran; los de antes siguen porque Estudio todavía los usa
+  await call('prep:session:new', 'teach');
+  assert.equal((await call('prep:docs:list', 'teach')).length, 0);
+  assert.ok((await call('prep:docs:list', 'study')).some((d: { id: string }) => d.id === legacyNotes.id));
+  // Nueva sesión de Estudio: ya ninguna pestaña usa los apuntes de antes, así que se borran del equipo
+  await call('prep:session:new', 'study');
+  assert.ok(!(await call('prep:docs:list')).some((d: { id: string }) => d.id === legacyNotes.id));
+  await assert.rejects(call('prep:session:new', 'nope'), /Unknown tab/);
+});

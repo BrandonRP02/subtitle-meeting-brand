@@ -2,6 +2,7 @@
 // para escribir. Cada mensaje del asistente se pinta con una función: al cambiar de idioma se vuelve a pintar entero (y, si su
 // contenido sale del proceso principal en un idioma, primero se pide de nuevo). Lo que escribe el usuario nunca se traduce.
 import { T } from '../i18n';
+import { analyzeVoice, Recorder, type VoiceReport } from './voice';
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
@@ -21,10 +22,15 @@ export interface Mode {
   note?: (text: string) => string;
   /** Teclas propias antes del envío; devuelve true si ya se encargó. */
   key?: (e: KeyboardEvent, text: string) => boolean;
+  /** Respuesta por voz: idioma para transcribir y qué hacer con el texto y el análisis del tono. Sin esto, el texto va a la caja. */
+  voice?: { lang: () => string; onResult: (text: string, report: VoiceReport) => void | Promise<void> };
 }
 export interface Chip { label: () => string; run: () => void; primary?: boolean; hidden?: () => boolean }
 
 const SEND_ICON = '<svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
+const MIC_ICON = '<svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const STOP_ICON = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
+const MAX_VOICE_S = 180;
 const BOT_ICON = '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>';
 
 export class Chat {
@@ -34,19 +40,25 @@ export class Chat {
   readonly thread: HTMLElement;
   readonly input: HTMLTextAreaElement;
   private sendBtn: HTMLButtonElement;
+  private micBtn: HTMLButtonElement;
   private noteEl: HTMLElement;
   private chipsEl: HTMLElement;
   private sending = false;
+  private rec: Recorder | null = null;
+  private recTimer = 0;
+  private voiceBusy = false;
 
   constructor(root: HTMLElement, private fallback: () => Mode) {
     this.thread = root.querySelector<HTMLElement>('.thread')!;
     const box = root.querySelector<HTMLElement>('.composer')!;
     box.innerHTML = `<div class="chips"></div>
-      <div class="composer-box"><textarea rows="1" spellcheck="true"></textarea><button type="button" class="send">${SEND_ICON}</button></div>
+      <div class="composer-box"><textarea rows="1" spellcheck="true"></textarea><button type="button" class="mic">${MIC_ICON}</button><button type="button" class="send">${SEND_ICON}</button></div>
       <p class="composer-note"></p>`;
     this.chipsEl = box.querySelector('.chips')!;
     this.input = box.querySelector('textarea')!;
     this.sendBtn = box.querySelector('.send')!;
+    this.micBtn = box.querySelector('.mic')!;
+    this.micBtn.onclick = () => void (this.rec ? this.stopVoice() : this.startVoice());
     this.noteEl = box.querySelector('.composer-note')!;
     this.input.addEventListener('input', () => { this.grow(); this.paintNote(); });
     this.input.addEventListener('keydown', (e) => {
@@ -78,11 +90,11 @@ export class Chat {
     return msg;
   }
 
-  /** Lo que escribió el usuario (se muestra tal cual, nunca se traduce). */
-  me(text: string) {
+  /** Lo que escribió (o dijo) el usuario: se muestra tal cual, nunca se traduce. */
+  me(text: string, spoken = false) {
     const el = document.createElement('div');
     el.className = 'msg me';
-    el.innerHTML = `<div class="bubble">${esc(text)}</div>`;
+    el.innerHTML = `<div class="bubble">${spoken ? '<span class="spoken">🎙️</span>' : ''}${esc(text)}</div>`;
     this.entries.push({ kind: 'me', el });
     this.thread.append(el);
     this.scroll(true);
@@ -97,7 +109,7 @@ export class Chat {
     e.wire?.(e.el);
   }
 
-  clear() { this.entries = []; this.thread.innerHTML = ''; }
+  clear() { this.entries = []; this.thread.innerHTML = ''; if (this.rec) void this.rec.stop().then(() => { this.rec = null; clearInterval(this.recTimer); this.setMode(null); }); }
   get empty() { return this.entries.length === 0; }
 
   /** Baja hasta el final; si `force` es falso, solo cuando ya estabas cerca del final (no te saca de lo que estás leyendo). */
@@ -117,6 +129,8 @@ export class Chat {
     this.input.disabled = off;
     this.sendBtn.disabled = !cur.send;
     this.sendBtn.title = T('Send (Enter)');
+    this.micBtn.hidden = !cur.send && !cur.voice;    // la voz solo donde se puede responder
+    this.micBtn.title = this.rec ? T('Stop recording') : cur.voice ? T('Answer by voice: I will also check your tone') : T('Dictate by voice');
     if (prefill !== undefined) this.input.value = prefill;
     if (off) this.input.value = '';
     this.grow();
@@ -124,7 +138,59 @@ export class Chat {
   }
   focus() { if (!this.input.disabled) this.input.focus({ preventScroll: true }); }
 
+  // ---------- Voz: grabar, transcribir en el equipo y analizar el tono ----------
+  private async startVoice() {
+    if (this.voiceBusy) return;
+    this.rec = new Recorder();
+    const box = this.input.closest('.composer-box') as HTMLElement;
+    try {
+      await this.rec.start((lv) => box.style.setProperty('--lv', String(lv)), MAX_VOICE_S, () => void this.stopVoice());
+    } catch (e) {
+      this.rec = null;
+      const denied = (e as Error).name === 'NotAllowedError';
+      this.error(denied ? T('Windows is blocking the microphone for this app: allow it in Settings › Privacy & security › Microphone (desktop apps), then try again.') : T('Could not use the microphone ({msg}).', { msg: (e as Error).message }));
+      return;
+    }
+    box.classList.add('recording');
+    this.micBtn.innerHTML = STOP_ICON;
+    this.micBtn.title = T('Stop recording');
+    const tick = () => {
+      const s = Math.floor(this.rec?.seconds ?? 0);
+      this.noteEl.textContent = T('🎙️ Recording {t} · speak naturally and press ■ when you finish', { t: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` });
+    };
+    tick();
+    this.recTimer = window.setInterval(tick, 500);
+  }
+
+  private async stopVoice() {
+    const rec = this.rec;
+    if (!rec) return;
+    this.rec = null;
+    clearInterval(this.recTimer);
+    const box = this.input.closest('.composer-box') as HTMLElement;
+    box.classList.remove('recording');
+    this.micBtn.innerHTML = MIC_ICON;
+    const pcm = await rec.stop();
+    const cur = this.mode ?? this.fallback();
+    this.voiceBusy = true;
+    this.micBtn.disabled = true;
+    this.noteEl.textContent = T('✍️ Turning your voice into text (on this PC)…');
+    try {
+      const text = String(await window.api.invoke('prep:voice:transcribe', { pcm, lang: cur.voice?.lang() ?? 'auto' }) ?? '').trim();
+      if (!text) { this.error(T('I could not hear any words. Check that the microphone is on and speak a little closer.')); return; }
+      if (cur.voice) await cur.voice.onResult(text, analyzeVoice(pcm, text));
+      else { this.input.value = (this.input.value.trim() ? this.input.value.trim() + ' ' : '') + text; this.grow(); this.focus(); }
+    } catch (e) {
+      this.error(String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+    } finally {
+      this.voiceBusy = false;
+      this.micBtn.disabled = false;
+      this.paintNote();
+    }
+  }
+
   private paintNote() {
+    if (this.rec || this.voiceBusy) return;           // mientras se graba, la nota muestra el tiempo
     const cur = this.mode ?? this.fallback();
     const custom = cur.note?.(this.input.value);
     this.noteEl.textContent = custom ?? (cur.send ? T('Enter to send · Shift+Enter for a new line') : '');

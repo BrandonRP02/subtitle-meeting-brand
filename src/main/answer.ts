@@ -5,6 +5,7 @@ import type { Check, Feedback, Question } from '../shared';
 import { norm, terms } from './search';
 import { T } from '../i18n';
 import { clamp, escapeRe } from './util';
+import { keyLabel } from '../key-labels';
 
 type Lang = 'en' | 'es';
 
@@ -48,7 +49,7 @@ export function coverageOf(answer: string, keys: string[], ui: Lang): { hits: st
   const hits: string[] = [], misses: string[] = [];
   for (const k of keys) {
     const parts = k.split('|');
-    const label = ui === 'es' ? parts[1] ?? parts[0] : parts[0];
+    const label = keyLabel(k, ui);                          // bien escrita (las claves guardan raíces sin tildes)
     const plain = norm(answer);
     // "c#", ".net"…: sin raíz que buscar, se busca el texto tal cual
     const found = parts.some((p) => { const t = terms(p); return t.length ? t.every((s) => have.has(s)) : plain.includes(norm(p)); });
