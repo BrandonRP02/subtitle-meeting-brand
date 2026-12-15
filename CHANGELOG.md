@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.6.0
+
+- **Help to answer, so you never start from a blank page.** Under each interview (and Coach rehearsal) question there are three hints that open one by one (the structure, the ideas worth mentioning, how to start), an answer template with [blanks] in the language of the practice, and a step-by-step builder that asks you for each part (for example Situation → Task → Action → Result) and joins your sentences into one answer you can check or edit.
+- **Example answers with AI, only if you ask.** «Example answers (AI)» writes three versions (short, complete and for little experience) with your AI provider, using [blanks] for what only you know; «Use as a starting point» puts one in the box to edit. Only the question and its tips are sent, plus your CV and the job posting if you turn on that option in the side panel.
+- **Study is more of a game.** Flashcards have two hints and, if you type what you remember before flipping, say how much of it you got; the quiz has a 50/50 lifeline and bonus points for three right answers in a row; «Explain it simply (AI)» explains your notes in plain words, citing them.
+- **Teach: practice the class.** Each step of the lesson plan comes with phrases you could say, and «Practice student questions» plays a student who asks you questions about the class; after each answer you see a good answer from your notes and how many of its key ideas you covered.
+- **Points, levels and celebrations.** Practicing earns experience points, shown as a level bar in the sidebar, with a small confetti when you do well (not in power-saving mode).
+- Fixed: after «Try again», the help buttons came back for the same question.
+
+### Español
+
+- **Ayuda para responder, para no empezar nunca en blanco.** Debajo de cada pregunta de entrevista (y de los ensayos de Coach) hay tres pistas que se abren una a una (la estructura, las ideas que conviene mencionar, cómo empezar), una plantilla de respuesta con [huecos] en el idioma de la práctica y una construcción paso a paso que te pide cada parte (por ejemplo Situación → Tarea → Acción → Resultado) y une tus frases en una respuesta que puedes revisar o editar.
+- **Respuestas de ejemplo con IA, solo si las pides.** «Respuestas de ejemplo (IA)» escribe tres versiones (breve, completa y con poca experiencia) con tu proveedor de IA, con [huecos] para lo que solo tú sabes; «Usar como punto de partida» pone una en la caja para editarla. Solo se envían la pregunta y sus consejos, y tu CV y la oferta si activas esa opción en el panel lateral.
+- **Estudio es más un juego.** Las tarjetas tienen dos pistas y, si escribes lo que recuerdas antes de girarlas, te dicen cuánto acertaste; el cuestionario tiene un comodín 50/50 y puntos extra por tres aciertos seguidos; «Explícamelo fácil (IA)» explica tus apuntes con palabras sencillas, citándolos.
+- **Enseñar: ensaya la clase.** Cada paso del plan de clase trae frases que podrías decir, y «Practicar preguntas de alumnos» hace de alumno y te pregunta sobre la clase; tras cada respuesta ves una buena respuesta sacada de tus apuntes y cuántas de sus ideas clave cubriste.
+- **Puntos, niveles y celebraciones.** Practicar da puntos de experiencia, con una barra de nivel en la barra lateral y un pequeño confeti cuando lo haces bien (no en el modo ahorro).
+- Arreglado: tras «Intentarlo de nuevo», vuelven los botones de ayuda en la misma pregunta.
+
 ## v0.5.1
 
 - **New README screenshots** with the minimalist design: Live, mini mode, Meetings, Ask your meetings, Settings and the Interview chat (a practice answer with its score, and your CV against a job posting). They use made-up example data and the images are about six times lighter.

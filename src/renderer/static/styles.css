@@ -409,6 +409,34 @@ mark { background: rgba(240,180,41,.28); color: inherit; border-radius: 3px; pad
 .spark { display: flex; align-items: flex-end; gap: 3px; height: 44px; margin: 6px 0 10px; }
 .spark i { flex: 1; min-width: 4px; max-width: 18px; border-radius: 2px 2px 0 0; background: var(--accent); opacity: .75; min-height: 3px; }
 
+/* ---------- Ayudas para responder, juego y celebraciones ---------- */
+.help-title { margin: 10px 0 0 !important; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.help-row { margin-top: 6px; }
+.help-row button.ghost { border-style: dashed; }
+.box.tpl { font-size: 14px; line-height: 1.7; }
+.box.tpl mark, .box.ex mark { background: var(--accent-soft); color: var(--accent-text); padding: 0 3px; }
+.box.ex h4 { color: var(--accent-text); }
+.box.hintbox { border-color: rgba(240,180,41,.3); background: rgba(240,180,41,.06); font-family: Consolas, "Segoe UI", monospace; letter-spacing: .02em; }
+.step-n { margin: 0 0 4px !important; font-size: 11.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--accent-text); }
+details.tip.say { margin: 6px 0 0; border-color: rgba(77,141,255,.25); }
+.opt.gone { opacity: .25 !important; text-decoration: line-through; }
+.panel label.switch { flex-direction: row; align-items: center; gap: 10px; color: var(--text); font-size: 13px; font-weight: 400; cursor: pointer; }
+.panel label.switch + p { margin-top: -4px; }
+.xp-box { margin: auto 0 0; padding: 10px 10px 0; cursor: default; }
+.xp-box:empty { display: none; }
+.xp-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--muted); }
+.xp-top b { color: var(--text); font-size: 12.5px; }
+.xp-bar { height: 5px; border-radius: 9px; background: var(--line-2); overflow: hidden; margin-top: 5px; }
+.xp-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width .5s; }
+.xp-box + .engine-box { margin-top: 10px; }
+.xp-toast { position: fixed; z-index: 200; left: 50%; bottom: 90px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: #1d2330; border: 1px solid rgba(77,141,255,.45); color: var(--accent-text); font-weight: 600; font-size: 13px; pointer-events: none; animation: toast 1.7s ease forwards; box-shadow: 0 10px 30px -10px rgba(0,0,0,.6); }
+.xp-toast.big { bottom: 50%; font-size: 18px; padding: 12px 22px; color: #fff; background: linear-gradient(135deg, #2f6fe0, #2aa876); border: 0; animation-duration: 2.6s; }
+@keyframes toast { 0% { opacity: 0; transform: translate(-50%, 10px); } 12% { opacity: 1; transform: translate(-50%, 0); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -16px); } }
+.confetti { position: fixed; inset: 0; z-index: 150; pointer-events: none; overflow: hidden; }
+.confetti i { position: absolute; top: -12px; width: 8px; height: 12px; border-radius: 2px; animation: fall 1.6s cubic-bezier(.2,.6,.4,1) forwards; }
+@keyframes fall { to { transform: translate(var(--dx), 105vh) rotate(var(--rot)); opacity: .2; } }
+body.mini .xp-box, body.mini .xp-toast { display: none !important; }
+
 /* ---------- Manijas de redimensionado ---------- */
 .rz { position: fixed; z-index: 100; -webkit-app-region: no-drag; }
 .rz.n { top: 0; left: 16px; right: 16px; height: 5px; cursor: ns-resize; } .rz.s { bottom: 0; left: 16px; right: 16px; height: 5px; cursor: ns-resize; }

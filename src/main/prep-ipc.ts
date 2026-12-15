@@ -16,6 +16,8 @@ import { buildLesson, lessonMarkdown, lessonTopics } from './teach';
 import { agendaMarkdown, buildAgenda, coachOverview, type MeetingKind } from './coach';
 import { allMeetings } from './store';
 import { shuffle } from './util';
+import { exampleAnswers, explainNotes } from './tutor';
+import type { Settings } from '../shared';
 
 type L = 'en' | 'es';
 let state: PrepState = { srs: {}, history: [] };      // se carga al registrar los canales (con la app ya lista)
@@ -69,8 +71,24 @@ function cardsFor(subject?: string): Card[] {
 
 const withStatus = (c: Card): Card => ({ ...c, status: !state.srs[c.id] ? 'new' : isDue(state.srs[c.id]) ? 'due' : 'later' });
 
-export function registerPrepIpc(getWin: () => BrowserWindow | null) {
+export function registerPrepIpc(getWin: () => BrowserWindow | null, getSettings?: () => Settings) {
   state = loadPrep();
+  // ---------- Ayudas con IA: solo cuando el usuario pulsa el botón (lo demás funciona sin IA) ----------
+  const needSettings = () => { const s = getSettings?.(); if (!s) throw new Error(T('AI help is not available.')); return s; };
+  ipcMain.handle('prep:ai:examples', async (_, o: { id?: string; lang?: string; useCv?: boolean }) => {
+    const q = session.get(str(o?.id, 40));
+    if (!q) throw new Error(T('Start a practice first.'));
+    const docs = o?.useCv ? getDocs(['cv', 'job']) : [];
+    const cv = latest(docs, 'cv'), job = latest(docs, 'job');
+    return exampleAnswers(needSettings(), q, practiceLang(o?.lang), { cv: cv?.text, job: job?.text });
+  });
+  ipcMain.handle('prep:ai:explain', async (_, o: { q?: string; subject?: string }) => {
+    const q = str(o?.q, 400);
+    const { hits } = searchDocs(getDocs(['notes', 'qa'], str(o?.subject, 100) || undefined).map(toStudy), q, 4);
+    if (!hits.length) throw new Error(T('Nothing found in your notes to explain.'));
+    const text = await explainNotes(needSettings(), q, hits.map((h) => `${h.doc}${h.heading ? ' › ' + h.heading : ''}: ${h.text}`), getLang());
+    return { text, sources: hits.map((h) => `${h.doc}${h.heading ? ' › ' + h.heading : ''}`) };
+  });
   // ---------- Biblioteca de documentos ----------
   ipcMain.handle('prep:docs:list', () => listDocs());
   ipcMain.handle('prep:docs:get', (_, id: string) => getDoc(str(id, 64)));

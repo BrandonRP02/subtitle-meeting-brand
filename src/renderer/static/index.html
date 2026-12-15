@@ -63,6 +63,7 @@
           </button>
         </nav>
 
+        <div class="xp-box" id="xp"></div>
         <div class="engine-box">
           <h4>Engines</h4>
           <div id="engine"></div>
@@ -134,7 +135,7 @@
         <!-- ============ ENTREVISTA: chat de práctica (sin IA) con opciones y documentos en el panel lateral ============ -->
         <section id="tab-interview" class="tab chat-tab panel-open">
           <header class="page-head">
-            <div class="titles"><h1>Interview</h1><p class="muted">Practice answering interview questions and get instant feedback. Offline, no AI.</p></div>
+            <div class="titles"><h1>Interview</h1><p class="muted">Practice answering interview questions with hints, templates and instant feedback. Works offline; AI examples are optional.</p></div>
             <p class="stat-line" id="iv-stats"></p>
             <button type="button" class="icon-btn panel-toggle" title="Options and documents"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM15 5v14"/></svg></button>
           </header>
@@ -175,6 +176,8 @@
                 <label>Number of questions
                   <select id="iv-count"><option value="5">5</option><option value="10" selected>10</option><option value="15">15</option></select>
                 </label>
+                <label class="switch"><input type="checkbox" id="iv-usecv" /><span></span>Use my CV and job posting for AI example answers</label>
+                <p class="muted small">Only when you press «Example answers (AI)»: they are sent to your AI provider, with the private data you chose to hide.</p>
               </div>
               <div class="panel-sec dropzone">
                 <h3>My documents</h3>
@@ -205,7 +208,7 @@
         <!-- ============ ESTUDIO: chat con tus apuntes (sin IA) ============ -->
         <section id="tab-study" class="tab chat-tab panel-open">
           <header class="page-head">
-            <div class="titles"><h1>Study</h1><p class="muted">Flashcards, quizzes and answers from your own notes. Offline, no AI.</p></div>
+            <div class="titles"><h1>Study</h1><p class="muted">Flashcards, quizzes and answers from your own notes. Works offline; AI explanations are optional.</p></div>
             <p class="stat-line" id="st-stats"></p>
             <button type="button" class="icon-btn panel-toggle" title="Options and documents"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM15 5v14"/></svg></button>
           </header>

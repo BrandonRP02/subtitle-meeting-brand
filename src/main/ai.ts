@@ -256,7 +256,7 @@ async function* withTimeout(fn: (signal: AbortSignal) => AsyncGenerator<string>,
   }
 }
 
-const LIMIT = { summary: 60000, ask: 30000, brief: 25000, suggest: 8000, translate: 8000 } as const;
+const LIMIT = { summary: 60000, ask: 30000, brief: 25000, suggest: 8000, translate: 8000, tutor: 30000 } as const;
 
 /** Genera texto en streaming con el proveedor y el modelo de los ajustes. */
 export async function* generate(s: Settings, req: GenReq, signal?: AbortSignal): AsyncGenerator<string> {

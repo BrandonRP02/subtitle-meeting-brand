@@ -572,7 +572,7 @@ async function summarizeMeeting(id: string): Promise<string | null> {
 
 // ---------- IPC ----------
 function registerIpc() {
-  registerPrepIpc(() => win); // entrevistas y estudio: motores locales, sin IA
+  registerPrepIpc(() => win, () => settings); // entrevistas y estudio: motores locales; la IA solo cuando el usuario pide una ayuda
   ipcMain.handle('settings:get', () => settings);
   ipcMain.handle('settings:set', (_, s: Settings) => {
     if (s.uiLang !== getLang()) aiCheck = null; // el estado de la clave se vuelve a describir en el nuevo idioma

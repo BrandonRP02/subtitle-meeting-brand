@@ -6,8 +6,8 @@ import { T } from '../i18n';
 export interface Msg { role: 'user' | 'assistant'; content: string }
 export interface GenReq {
   /** suggest: sugerencias (rápido) · summary: resumen final · brief: ficha de la reunión en segundo plano ·
-   *  ask: preguntas sobre tus reuniones · translate: traducción en vivo */
-  kind: 'suggest' | 'summary' | 'brief' | 'ask' | 'translate';
+   *  ask: preguntas sobre tus reuniones · translate: traducción en vivo · tutor: ayudas de Entrevista y Estudio (solo al pedirlas) */
+  kind: 'suggest' | 'summary' | 'brief' | 'ask' | 'translate' | 'tutor';
   system: string;
   messages: Msg[];
   maxTokens: number;

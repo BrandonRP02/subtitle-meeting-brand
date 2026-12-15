@@ -4,6 +4,7 @@
 import type { AgendaPlan, AssignItem, Card, CoachOverview, CoachStats, CoachTips, Coverage, DocMeta, Feedback, GapReport, InterviewStats, LessonPlan, LessonTopic, Passage, Question, QuizItem } from '../shared';
 import { getLang, T, translateRendered } from '../i18n';
 import { Chat, esc, type BotMsg, type Mode } from './chat';
+import { answerXp, assemble, blanks, builderSteps, cardHint, contentWords, fiftyFifty, keyLabels, kindOf, levelOf, sayIt, template, type L } from './guide';
 
 const api = window.api;
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -69,6 +70,57 @@ function howToAnswer(q: Question): string {
 async function busy<R>(b: HTMLButtonElement | null, fn: () => Promise<R>): Promise<R | undefined> {
   if (b) b.disabled = true;
   try { return await fn(); } finally { if (b) b.disabled = false; }
+}
+
+/** Marca los [huecos] de una plantilla o de un ejemplo para que se vean de un vistazo. */
+const markBlanks = (s: string) => esc(s).replace(/\[[^\]]+\]/g, (m) => `<mark>${m}</mark>`);
+
+// ═══════════════════════════ EXPERIENCIA, NIVELES Y CELEBRACIONES ═══════════════════════════
+// Practicar suma puntos (responder, repasar tarjetas, acertar en el cuestionario, ensayar una clase…). Se guardan en este equipo.
+let xp = 0;
+try { xp = Math.max(0, Number(localStorage.getItem('prep:xp')) || 0); } catch { /* sin almacenamiento */ }
+function renderXp() {
+  const box = document.getElementById('xp');
+  if (!box) return;
+  const l = levelOf(xp);
+  const pct = Math.round((100 * (xp - l.from)) / (l.to - l.from));
+  box.innerHTML = `<div class="xp-top"><b>${esc(T('Level {n}', { n: l.level }))}</b><span>${esc(T('{a} / {b} XP', { a: xp, b: l.to }))}</span></div><div class="xp-bar"><i style="width:${pct}%"></i></div>`;
+  box.title = T('Experience points: you earn them by practicing in Interview, Study, Teach and Coach.');
+}
+function toast(text: string, big = false) {
+  const el = document.createElement('div');
+  el.className = 'xp-toast' + (big ? ' big' : '');
+  el.textContent = text;
+  document.body.append(el);
+  setTimeout(() => el.remove(), big ? 2600 : 1700);
+}
+/** Confeti breve (no en el modo ahorro). */
+function celebrate() {
+  if (document.body.classList.contains('lowpower')) return;
+  const colors = ['#4d8dff', '#3ecf8e', '#f0b429', '#f06a6a', '#b9a8fb', '#5ed3c1'];
+  const box = document.createElement('div');
+  box.className = 'confetti';
+  for (let i = 0; i < 36; i++) {
+    const s = document.createElement('i');
+    s.style.left = `${Math.random() * 100}%`;
+    s.style.background = colors[i % colors.length];
+    s.style.animationDelay = `${Math.random() * 0.35}s`;
+    s.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 160)}px`);
+    s.style.setProperty('--rot', `${Math.round(Math.random() * 720)}deg`);
+    box.append(s);
+  }
+  document.body.append(box);
+  setTimeout(() => box.remove(), 2200);
+}
+function gainXp(n: number) {
+  if (n <= 0) return;
+  const before = levelOf(xp).level;
+  xp += n;
+  try { localStorage.setItem('prep:xp', String(xp)); } catch { /* sin almacenamiento */ }
+  renderXp();
+  const now = levelOf(xp).level;
+  if (now > before) { toast(T('🎉 Level up! You reached level {n}', { n: now }), true); celebrate(); }
+  else toast(T('+{n} XP', { n }));
 }
 
 // ---------- Panel lateral: se abre y se cierra con el botón de la cabecera (se recuerda por pestaña) ----------
@@ -166,10 +218,13 @@ function renderDocs(box: HTMLElement, docs: DocMeta[], after: () => void, group 
 // ═══════════════════════════ PRÁCTICA DE PREGUNTAS (Entrevista y Coach › Ensayar) ═══════════════════════════
 interface PracticeCfg {
   chat: Chat; level: string; cat: string; lang: string; count: string;
+  /** Casilla del panel que permite enviar tu CV y la oferta al pedir ejemplos con IA. */
+  cv?: string;
   intro: (n: number) => string;
   onStats?: (s: InterviewStats) => void; onGraded?: () => void; onEnd?: () => void;
 }
-interface Turn { i: number; answer?: string; fb?: Feedback; sug?: number; grade?: number; skipped?: boolean; retried?: boolean; secs?: number; q?: BotMsg; fbMsg?: BotMsg }
+interface Turn { i: number; answer?: string; fb?: Feedback; sug?: number; grade?: number; skipped?: boolean; retried?: boolean; secs?: number; q?: BotMsg; fbMsg?: BotMsg; hints?: number }
+interface Ex { label: string; text: string }
 
 function makePractice(c: PracticeCfg) {
   let qs: Question[] = [];
@@ -206,6 +261,8 @@ function makePractice(c: PracticeCfg) {
     },
   });
   const isLive = (t: Turn) => active && turns.includes(t) && t === cur();
+  /** Las ayudas solo valen mientras la pregunta está abierta (sin respuesta enviada ni estructura revelada). */
+  const canHelp = (t: Turn) => isLive(t) && t.answer === undefined && !t.fbMsg && !t.skipped;
 
   async function start() {
     const r: { questions: Question[]; stats: InterviewStats } = await api.invoke('prep:iv:start', { level: val(c.level), cat: val(c.cat), lang: val(c.lang), count: Number(val(c.count)) });
@@ -220,7 +277,12 @@ function makePractice(c: PracticeCfg) {
   function ask(i: number) {
     const t: Turn = { i };
     turns.push(t);
-    t.q = c.chat.bot(() => questionHtml(t), (el) => on(el, { reveal: () => reveal(t), skip: () => skip(t) }));
+    // Los botones actúan sobre el intento ACTUAL de esta pregunta (tras «Intentarlo de nuevo» hay un intento nuevo con el mismo mensaje)
+    const now = () => { const ct = cur(); return ct && ct.q === t.q ? ct : t; };
+    t.q = c.chat.bot(() => questionHtml(t), (el) => on(el, {
+      reveal: () => reveal(now()), skip: () => skip(now()),
+      hint: () => hint(now()), tpl: () => showTemplate(now()), build: () => startBuilder(now()), ai: (b) => void aiExamples(now(), b),
+    }));
     tick();
     c.chat.setMode(answerMode());
     c.chat.focus();
@@ -228,17 +290,126 @@ function makePractice(c: PracticeCfg) {
 
   function questionHtml(t: Turn) {
     const q = qs[t.i];
-    const live = t === cur() && t.answer === undefined && !t.skipped && t.grade === undefined && !t.fb;
+    const ct = cur();
+    const at = ct && ct.q === t.q ? ct : t;                // el intento actual de esta pregunta
+    const live = at === cur() && active && at.answer === undefined && !at.skipped && at.grade === undefined && !at.fb && !at.fbMsg;
     const how = howToAnswer(q);
     return `<div class="qhead">
         <span class="chip lv${q.level}">${esc(levelName(q.level))}</span><span class="chip">${esc(catName(q.cat))}</span>
         ${q.from ? `<span class="chip hot" title="${esc(q.from)}">📄 ${esc(q.from.length > 28 ? q.from.slice(0, 28) + '…' : q.from)}</span>` : ''}
-        <span class="grow"></span><span class="qtime" data-time>${mmss(t.secs ?? (live ? Math.floor((Date.now() - t0) / 1000) : 0))}</span>
+        <span class="grow"></span><span class="qtime" data-time>${mmss(at.secs ?? (live ? Math.floor((Date.now() - t0) / 1000) : 0))}</span>
         <span class="chip">${t.i + 1} / ${qs.length}</span></div>
       <div class="qtext">${esc(q.text)}</div>
       ${how ? `<details class="tip howto"${live && q.level <= 2 ? ' open' : ''}><summary>${esc(T('How to answer'))}</summary>${how}</details>` : ''}
       <details class="tip"><summary>${esc(T('What are they looking for?'))}</summary><p>${esc(q.tip)}</p></details>
-      ${t.skipped ? `<p class="muted small">${esc(T('Skipped.'))}</p>` : live ? `<div class="row">${btn('reveal', T('Show a model structure'))}${btn('skip', T('Skip'))}</div>` : ''}`;
+      ${at.skipped ? `<p class="muted small">${esc(T('Skipped.'))}</p>` : live ? `
+        <p class="help-title">${esc(T('Not sure what to say? Get help:'))}</p>
+        <div class="row help-row">${btn('hint', (at.hints ?? 0) < 3 ? T('💡 Hint ({n}/3)', { n: (at.hints ?? 0) + 1 }) : T('💡 No more hints'), false, (at.hints ?? 0) >= 3 ? ' disabled' : '')}${btn('tpl', T('📝 Answer template'))}${btn('build', T('🧱 Build it step by step'))}${btn('ai', T('✨ Example answers (AI)'))}</div>
+        <div class="row">${btn('reveal', T('Show a model structure'))}${btn('skip', T('Skip'))}</div>` : ''}`;
+  }
+
+  /** Idioma en que se practica (el de las preguntas): sirve para la plantilla y los conectores del constructor. */
+  const plang = (): L => { const v = val(c.lang); return v === 'en' || v === 'es' ? v : getLang(); };
+
+  // ---------- Ayudas para no empezar en blanco ----------
+  /** Pistas que se revelan poco a poco: la estructura, las ideas que conviene tocar y cómo empezar. */
+  function hint(t: Turn) {
+    if (!canHelp(t) || (t.hints ?? 0) >= 3) return;
+    const n = t.hints = (t.hints ?? 0) + 1;
+    t.q?.update();
+    const q = qs[t.i];
+    c.chat.bot(() => {
+      if (n === 1) return `<h4 class="ask">${esc(T('💡 Hint 1 of 3 · the structure'))}</h4>${howToAnswer(q) || p(q.outline)}`;
+      if (n === 2) return `<h4 class="ask">${esc(T('💡 Hint 2 of 3 · ideas worth mentioning'))}</h4>${tags(keyLabels(q.keys, getLang()))}<p class="muted small">${esc(q.tip)}</p>`;
+      const tpl = template(kindOf(q), plang());
+      return `<h4 class="ask">${esc(T('💡 Hint 3 of 3 · how to start'))}</h4><div class="box tpl">${markBlanks(tpl.split(/(?<=[.?!])\s/)[0])}</div>
+        <div class="row">${btn('tpl', T('See the whole template'))}</div>`;
+    }, (el) => on(el, { tpl: () => showTemplate(t) }));
+  }
+
+  /** Una respuesta con [huecos] en el idioma de la práctica: la usas como punto de partida y completas tus datos. */
+  function showTemplate(t: Turn) {
+    if (!canHelp(t)) return;
+    const q = qs[t.i];
+    c.chat.bot(() => {
+      const tpl = template(kindOf(q), plang());
+      return `<h4 class="ask">${esc(T('📝 An answer template'))}</h4><div class="box tpl">${markBlanks(tpl)}</div>
+        <p class="muted small">${esc(T('Replace each [blank] with your own facts: {n} to fill in. Then send it and I will check it.', { n: blanks(tpl) }))}</p>
+        <div class="row">${btn('use', T('Use this template'), true)}</div>`;
+    }, (el) => on(el, { use: () => useText(t, template(kindOf(q), plang())) }));
+  }
+
+  /** Pone un texto en la caja para que lo edites y selecciona el primer [hueco]. */
+  function useText(t: Turn, text: string) {
+    if (!canHelp(t)) return;
+    c.chat.setMode(answerMode(), text);
+    const box = c.chat.input;
+    box.focus({ preventScroll: true });
+    const a = text.indexOf('['), b = text.indexOf(']', a);
+    if (a >= 0 && b > a) box.setSelectionRange(a, b + 1);
+    c.chat.grow();
+  }
+
+  /** Constructor paso a paso: te pregunta cada parte (p. ej. Situación, Tarea, Acción, Resultado) y une tus frases. */
+  function startBuilder(t: Turn) {
+    if (!canHelp(t)) return;
+    const q = qs[t.i];
+    const steps = builderSteps(kindOf(q));
+    const parts: string[] = [];
+    const n = steps.length;
+    c.chat.bot(() => p(T('Let us build your answer together in {n} short steps. Answer each one with a sentence or two; I will put them together.', { n })));
+    const askStep = (i: number) => {
+      const s = () => builderSteps(kindOf(qs[t.i]))[i];                    // se vuelve a leer: así cambia de idioma con el resto
+      c.chat.bot(() => `<p class="step-n">${esc(T('Step {a} of {b}', { a: i + 1, b: n }))}</p><p><b>${esc(s().ask)}</b></p><p class="muted small">${esc(s().example)}</p>
+        ${i === 0 ? `<div class="row">${btn('stop', T('Stop building'))}</div>` : ''}`, (el) => on(el, { stop: () => { if (isLive(t)) { c.chat.setMode(answerMode()); c.chat.focus(); } } }));
+      c.chat.setMode({
+        placeholder: () => T('Write this part in a sentence or two…'),
+        send: (text) => {
+          if (!canHelp(t)) return;
+          c.chat.me(text);
+          parts[i] = text;
+          if (i + 1 < n) askStep(i + 1); else finish();
+        },
+      });
+      c.chat.focus();
+    };
+    const finish = () => {
+      const answer = assemble(parts, steps.map((s) => s.lead[plang()]));
+      gainXp(2);
+      c.chat.bot(() => `<h4 class="ask">${esc(T('🧱 Your answer, put together'))}</h4><div class="box good"><p>${esc(answer)}</p></div>
+        <p class="muted small">${esc(T('Read it out loud. You can check it as it is or edit it first.'))}</p>
+        <div class="row">${btn('check', T('Check this answer'), true)}${btn('edit', T('Edit it first'))}</div>`,
+      (el) => on(el, { check: () => { if (isLive(t) && t.answer === undefined) void submit(answer); }, edit: () => useText(t, answer) }));
+      c.chat.setMode(answerMode(), answer);
+    };
+    askStep(0);
+  }
+
+  /** Respuestas de ejemplo con la IA (solo al pulsar el botón). Sin clave o sin conexión, se ofrecen las ayudas sin IA. */
+  async function aiExamples(t: Turn, b: HTMLButtonElement) {
+    if (!canHelp(t)) return;
+    b.disabled = true;
+    const q = qs[t.i];
+    const useCv = !!(c.cv && (document.getElementById(c.cv) as HTMLInputElement | null)?.checked);
+    let list: Ex[] | null = null, err = '';
+    const msg = c.chat.bot(() => {
+      if (err) return `<p class="error">${esc(err)}</p>${p(T('Meanwhile, the answer template and the step-by-step builder work without AI.'))}
+        <div class="row">${btn('tpl', T('📝 Answer template'))}${btn('build', T('🧱 Build it step by step'))}</div>`;
+      if (!list) return `<p class="muted">${esc(T('✨ Writing example answers…'))}</p>`;
+      return `<h4 class="ask">${esc(T('✨ Example answers'))}</h4>
+        ${list.map((x, i) => `<div class="box ex"><h4>${esc(x.label)}</h4><p>${markBlanks(x.text)}</p><div class="row">${btn('u' + i, T('Use as a starting point'))}</div></div>`).join('')}
+        <p class="muted small">${esc(T('Use them as a guide, not to memorize: change the details and tell your own story.'))} ${esc(useCv ? T('Sent to your AI provider: the question, your CV and the job posting (with the private data you chose to hide).') : T('Sent to your AI provider: only the question and its tips.'))}</p>`;
+    }, (el) => {
+      const acts: Record<string, () => void> = { tpl: () => showTemplate(t), build: () => startBuilder(t) };
+      (list ?? []).forEach((x, i) => (acts['u' + i] = () => useText(t, x.text)));
+      on(el, acts);
+    });
+    try {
+      list = await api.invoke('prep:ai:examples', { id: q.id, lang: val(c.lang), useCv });
+      if (!list?.length) err = T('The AI did not return examples. Try again in a moment.');
+    } catch (e) { err = errMsg(e); }
+    msg.update();
+    b.disabled = false;
   }
 
   async function submit(text: string) {
@@ -255,6 +426,7 @@ function makePractice(c: PracticeCfg) {
       for (const k of r.feedback.checks) if (!k.ok) { const e = misses.get(k.id) ?? { n: 0, msg: k.msg }; misses.set(k.id, { n: e.n + 1, msg: k.msg }); }
     } catch (e) { c.chat.error(errMsg(e)); c.chat.setMode(answerMode(), text); return; }
     feedback(t);
+    if (t.fb && t.fb.checks.length > 1) { gainXp(answerXp(t.fb.score)); if (t.fb.score >= 75) celebrate(); }
   }
 
   function reveal(t: Turn) { if (!isLive(t) || t.fbMsg) return; stop(t); t.q?.update(); feedback(t); c.chat.setMode(waitMode()); }
@@ -310,8 +482,9 @@ function makePractice(c: PracticeCfg) {
     if (!isLive(t) || t.grade !== undefined) return;
     t.retried = true;
     msg.update();
-    const again: Turn = { i: t.i, q: t.q };
+    const again: Turn = { i: t.i, q: t.q, hints: t.hints };
     turns.push(again);
+    t.q?.update();                                     // vuelven las ayudas bajo la pregunta
     tick();
     c.chat.setMode(answerMode(), t.answer);
     c.chat.focus();
@@ -471,7 +644,7 @@ function initInterview() {
   const root = $('tab-interview').querySelector<HTMLElement>('.chat-main')!;
   ivChat = new Chat(root, () => ({ placeholder: () => T('Type «start» or paste your CV or a job posting'), send: ivDefaultSend }));
   ivPractice = makePractice({
-    chat: ivChat, level: 'iv-level', cat: 'iv-cat', lang: 'iv-lang', count: 'iv-count',
+    chat: ivChat, level: 'iv-level', cat: 'iv-cat', lang: 'iv-lang', count: 'iv-count', cv: 'iv-usecv',
     intro: (n) => T('Here we go: {n} questions. Answer each one below as if you were speaking; I will check the structure, the key ideas and the length.', { n }),
     onStats: (s) => { ivStats = s; ivStatsLine(); },
   });
@@ -483,7 +656,8 @@ function initInterview() {
   ]);
   ivChat.bot(() => `<h3>${esc(T('Interview practice'))}</h3>
     ${p(T('I will ask you interview questions one at a time, from basic to advanced. Answer here as if you were speaking and I will check your answer and show you the structure of a strong one.'))}
-    ${p(T('Tip: add your CV and the job posting in the side panel and the questions will be about you.'))}`);
+    ${p(T('Tip: add your CV and the job posting in the side panel and the questions will be about you.'))}
+    ${p(T('Stuck? Under each question you have hints, an answer template, a step-by-step builder and example answers. Practicing earns you points and levels.'))}`);
   bindDocForm({ kind: 'ivd-kind', title: 'ivd-title', text: 'ivd-text', add: 'ivd-add', imp: 'ivd-import', msg: 'ivd-msg' }, async () => { await ivDocs(); await ivRefreshStats(); });
   sel('iv-lang').addEventListener('change', () => void ivRefreshStats());
   void ivDocs(); void ivRefreshStats();
@@ -524,7 +698,16 @@ const teachNotesMissing = () => `${p(T('You have no notes yet. Add them in the s
 const wireNotes = (tabId: string, textId: string) => (el: HTMLElement) => on(el, { addnotes: () => openPanel(tabId, textId) });
 
 // ---------- Tarjetas ----------
-interface CardTurn { c: Card; n: number; of: number; tried?: string; revealed: boolean; grade?: number; msg?: BotMsg }
+interface CardTurn { c: Card; n: number; of: number; tried?: string; revealed: boolean; grade?: number; msg?: BotMsg; hint?: 0 | 1 | 2 }
+
+/** Cuánto de lo que escribiste antes de girar coincide con la respuesta (palabras con contenido en común). */
+function recall(tried: string, back: string): number | null {
+  const want = contentWords(back, 12);
+  if (!want.length) return null;
+  const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const got = new Set((norm(tried).match(/[\p{L}\p{N}]{5,}/gu) ?? []).map((w) => w.slice(0, 6)));
+  return Math.round((100 * want.filter((w) => got.has(norm(w).slice(0, 6))).length) / want.length);
+}
 let deck: Card[] = [];
 let cardAt = -1, cardDone = 0;
 let curCard: CardTurn | null = null;
@@ -548,7 +731,7 @@ function stcNext() {
   const t: CardTurn = { c: deck[cardAt], n: cardAt + 1, of: deck.length, revealed: false };
   curCard = t;
   t.msg = stChat.bot(() => cardHtml(t), (el) => {
-    on(el, { flip: () => stcReveal(t) });
+    on(el, { flip: () => stcReveal(t), hint: () => { if (t === curCard && !t.revealed && (t.hint ?? 0) < 2) { t.hint = ((t.hint ?? 0) + 1) as 1 | 2; t.msg?.update(); } } });
     el.querySelectorAll<HTMLButtonElement>('[data-g]').forEach((b) => (b.onclick = () => void stcGrade(t, Number(b.dataset.g))));
   }, async () => { if (t.c.hint) t.c.hint = translateRendered(t.c.hint, getLang()) ?? t.c.hint; });
   stChat.setMode(cardMode());
@@ -565,8 +748,10 @@ function cardHtml(t: CardTurn) {
       <span class="grow"></span><span class="chip">${t.n} / ${t.of}</span></div>
     <div class="fc-front">${esc(c.front)}</div>
     ${c.hint ? `<p class="muted small">💡 ${esc(c.hint)}</p>` : ''}
-    ${!t.revealed ? `<div class="row">${btn('flip', T('Show answer'), true)}</div>`
+    ${!t.revealed && t.hint ? `<div class="box hintbox"><h4>${esc(T('Hint {n} of 2', { n: t.hint }))}</h4><p>${esc(cardHint(c.back, t.hint))}</p></div>` : ''}
+    ${!t.revealed ? `<div class="row">${btn('flip', T('Show answer'), true)}${(t.hint ?? 0) < 2 ? btn('hint', T('💡 Give me a hint')) : ''}</div>`
       : `<div class="box good"><div class="fc-back">${back}</div></div>
+        ${(() => { const r = t.tried ? recall(t.tried, c.back) : null; return r === null ? '' : `<p class="verdict ${r >= 70 ? 'good' : r >= 40 ? 'mid' : 'low'}">${esc(r >= 70 ? T('Great memory! You remembered {n}% of the key words.', { n: r }) : T('You remembered {n}% of the key words.', { n: r }))}</p>`; })()}
         ${t.grade === undefined ? `<h4 class="ask">${esc(T('How well did you remember it?'))}</h4>${gradeBtns(undefined, true)}` : gradedLine(t.grade)}`}
     <p class="src">📄 ${esc(src)}</p>`;
 }
@@ -598,6 +783,7 @@ async function stcGrade(t: CardTurn, g: number) {
   t.msg?.update();
   try { await api.invoke('prep:st:grade', { id: t.c.id, grade: g }); } catch { /* se sigue con la siguiente */ }
   cardDone++;
+  gainXp(g >= 2 ? (t.hint ? 2 : 3) : 1);                // sin pistas vale un poco más
   if (g === 0) deck.push(t.c);                          // lo que falla vuelve a salir en esta misma sesión
   stcNext();
 }
@@ -613,9 +799,10 @@ function stcEnd() {
 }
 
 // ---------- Cuestionario ----------
-interface QuizTurn { it: QuizItem; n: number; of: number; pick?: number; msg?: BotMsg }
+interface QuizTurn { it: QuizItem; n: number; of: number; pick?: number; msg?: BotMsg; gone?: number[]; combo?: number }
 let quiz: QuizItem[] = [];
 let quizAt = -1, quizOk = 0;
+let combo = 0, fiftyUsed = false;                      // aciertos seguidos y comodín 50/50 (uno por cuestionario)
 let curQuiz: QuizTurn | null = null;
 const wrong: QuizItem[] = [];
 
@@ -626,9 +813,10 @@ async function stqStart() {
     stChat.bot(() => (has ? p(T('Not enough material for a quiz yet: add more notes with definitions («X is…») or full sentences.')) : notesMissing()), wireNotes('tab-study', 'stl-text'));
     return;
   }
-  quizAt = -1; quizOk = 0; wrong.length = 0;
+  quizAt = -1; quizOk = 0; wrong.length = 0; combo = 0; fiftyUsed = false;
   const n = quiz.length;
-  stChat.bot(() => p(T('Quiz: {n} multiple-choice questions from your notes. Pick an answer or type its letter.', { n })));
+  stChat.bot(() => p(T('Quiz: {n} multiple-choice questions from your notes. Pick an answer or type its letter.', { n })) +
+    p(T('You have one 50/50 lifeline, and three right answers in a row give you bonus points. Good luck!')));
   stqNext();
 }
 
@@ -638,7 +826,10 @@ function stqNext() {
   curQuiz = t;
   t.msg = stChat.bot(() => quizHtml(t), (el) => {
     el.querySelectorAll<HTMLButtonElement>('.opt').forEach((b) => (b.onclick = () => stqPick(t, Number(b.dataset.i))));
-    on(el, { next: () => { if (t === curQuiz) stqNext(); } });
+    on(el, {
+      next: () => { if (t === curQuiz) stqNext(); },
+      fifty: () => { if (t === curQuiz && t.pick === undefined && !fiftyUsed) { fiftyUsed = true; t.gone = fiftyFifty(t.it.options.length, t.it.answer); t.msg?.update(); } },
+    });
   });
   stChat.setMode(quizMode());
 }
@@ -647,8 +838,10 @@ function quizHtml(t: QuizTurn) {
   const it = t.it, done = t.pick !== undefined, ok = t.pick === it.answer;
   return `<div class="qhead"><span class="chip">${esc(it.kind === 'def' ? T('Definition') : T('Fill in the blank'))}</span><span class="grow"></span><span class="chip">${t.n} / ${t.of}</span></div>
     <div class="qtext">${esc(it.prompt)}</div>
-    <div class="opts">${it.options.map((o, i) => `<button class="opt${done && i === it.answer ? ' right' : done && i === t.pick ? ' wrong' : ''}" data-i="${i}" type="button"${done ? ' disabled' : ''}><span class="opt-k">${'ABCD'[i] ?? i + 1}</span>${esc(o)}</button>`).join('')}</div>
-    ${done ? `<div class="box ${ok ? 'good' : ''}"><h4>${esc(ok ? T('Correct') : T('Not quite'))}</h4><p>${esc(it.explain)}</p><p class="src">📄 ${esc(it.source)}</p></div>
+    <div class="opts">${it.options.map((o, i) => { const gone = !done && !!t.gone?.includes(i); return `<button class="opt${done && i === it.answer ? ' right' : done && i === t.pick ? ' wrong' : ''}${gone ? ' gone' : ''}" data-i="${i}" type="button"${done || gone ? ' disabled' : ''}><span class="opt-k">${'ABCD'[i] ?? i + 1}</span>${esc(o)}</button>`; }).join('')}</div>
+    ${!done && t === curQuiz && !fiftyUsed && it.options.length > 2 ? `<div class="row">${btn('fifty', T('🎯 50/50 lifeline'))}</div>` : ''}
+    ${done ? `${ok && (t.combo ?? 0) >= 3 ? `<p class="verdict good">${esc(T('🔥 {n} in a row! Bonus points.', { n: t.combo ?? 0 }))}</p>` : ''}
+      <div class="box ${ok ? 'good' : ''}"><h4>${esc(ok ? T('Correct') : T('Not quite'))}</h4><p>${esc(it.explain)}</p><p class="src">📄 ${esc(it.source)}</p></div>
       ${t === curQuiz ? `<div class="row">${btn('next', t.n < t.of ? T('Next') : T('See result'), true)}</div>` : ''}` : ''}`;
 }
 
@@ -664,15 +857,16 @@ const quizMode = (): Mode => {
       const k = text.trim().toLowerCase();
       const i = /^[a-d]$/.test(k) ? k.charCodeAt(0) - 97 : /^[1-4]$/.test(k) ? Number(k) - 1 : -1;
       if (t && i >= 0 && i < t.it.options.length) stqPick(t, i);
+      else void stDefaultSend(text);                   // no es una letra: se busca en tus apuntes sin perder el cuestionario
     },
   };
 };
 
 function stqPick(t: QuizTurn, i: number) {
-  if (t.pick !== undefined || t !== curQuiz) return;
+  if (t.pick !== undefined || t !== curQuiz || t.gone?.includes(i)) return;
   t.pick = i;
   const ok = i === t.it.answer;
-  if (ok) quizOk++; else wrong.push(t.it);
+  if (ok) { quizOk++; combo++; t.combo = combo; gainXp(5 + (combo >= 3 ? 2 : 0)); } else { wrong.push(t.it); combo = 0; gainXp(1); }
   void api.invoke('prep:st:quizResult', { cardId: t.it.cardId, ok });
   t.msg?.update();
   stChat.setMode(quizMode());
@@ -682,6 +876,7 @@ function stqPick(t: QuizTurn, i: number) {
 function stqEnd() {
   curQuiz = null;
   const ok = quizOk, n = quiz.length, bad = [...wrong];
+  if (n && ok === n) celebrate();
   stChat.bot(() => `<h3>${esc(T('Quiz complete'))}</h3>${scoreBar(ok, n)}
     ${bad.length ? `<h4 class="ask">${esc(T('Review these'))}</h4>${bad.map((w) => `<div class="passage"><b>${esc(w.prompt)}</b>${esc(w.explain)}<div class="src">📄 ${esc(w.source)}</div></div>`).join('')}` : p(T('Perfect score!'))}
     <div class="row">${btn('cards', T('Review the flashcards'), true)}${btn('again', T('Another quiz'))}</div>`,
@@ -696,9 +891,24 @@ const passageHtml = (ps: Passage, stems: string[]) => `<div class="passage"><b>$
 async function stAsk(q: string) {
   try {
     const r: { hits: Passage[]; stems: string[] } = await api.invoke('prep:st:ask', { q, subject });
-    stChat.bot(() => (r.hits.length ? `<p class="muted small">${esc(T('The passages of your notes that best match your question:'))}</p>${r.hits.map((h) => passageHtml(h, r.stems)).join('')}`
-      : libDocs.length ? p(T('Nothing found in your notes. Try other words, or add more notes in the Library.')) : notesMissing()), wireNotes('tab-study', 'stl-text'));
+    stChat.bot(() => (r.hits.length ? `<p class="muted small">${esc(T('The passages of your notes that best match your question:'))}</p>${r.hits.map((h) => passageHtml(h, r.stems)).join('')}
+        <div class="row">${btn('explain', T('✨ Explain it simply (AI)'))}</div>`
+      : libDocs.length ? p(T('Nothing found in your notes. Try other words, or add more notes in the Library.')) : notesMissing()),
+    (el) => on(el, { addnotes: () => openPanel('tab-study', 'stl-text'), explain: (b) => void stExplain(q, b) }));
   } catch (e) { stChat.error(errMsg(e)); }
+}
+
+/** La IA explica con palabras sencillas lo que dicen tus apuntes sobre la pregunta (solo se envían esos fragmentos). */
+async function stExplain(q: string, b: HTMLButtonElement) {
+  b.disabled = true;
+  let r: { text: string; sources: string[] } | null = null, err = '';
+  const msg = stChat.bot(() => (err ? `<p class="error">${esc(err)}</p>` : !r ? `<p class="muted">${esc(T('✨ Thinking about how to explain it…'))}</p>`
+    : `<h4 class="ask">${esc(T('✨ In simple words'))}</h4>${r.text.split(/\n+/).filter(Boolean).map((x) => p(x.replace(/^\s*[-*•]\s*/, '• '))).join('')}
+      <p class="src">📄 ${r.sources.map((s, i) => `[${i + 1}] ${esc(s)}`).join(' · ')}</p>
+      <p class="muted small">${esc(T('Sent to your AI provider: your question and these excerpts from your notes.'))}</p>`));
+  try { r = await api.invoke('prep:ai:explain', { q, subject }); } catch (e) { err = errMsg(e); }
+  msg.update();
+  b.disabled = false;
 }
 
 async function stDefaultSend(text: string) {
@@ -779,6 +989,7 @@ function initStudy() {
   ]);
   stChat.bot(() => `<h3>${esc(T('Study with your notes'))}</h3>
     ${p(T('Ask me anything about your notes and I will find the passages that answer it. I can also quiz you with flashcards and multiple-choice questions made from them, or break down an assignment.'))}
+    ${p(T('Flashcards have hints, the quiz has a 50/50 lifeline and streak bonuses, and I can explain your notes in simple words.'))}
     ${libDocs.length ? '' : p(T('Start by adding your notes in the side panel.'))}`);
   bindDocForm({ kind: 'stl-kind', title: 'stl-title', subject: 'stl-subject', text: 'stl-text', add: 'stl-add', imp: 'stl-import', msg: 'stl-msg' }, () => stRefresh());
   sel('st-subject').addEventListener('change', (e) => {
@@ -857,7 +1068,8 @@ function planHtml(pl: LessonPlan) {
     <div class="qhead"><span class="chip">${esc(T('{n} min', { n: pl.minutes }))}</span><span class="chip">${esc(audName(pl.audience))}</span>${pl.subject ? `<span class="chip hot">${esc(pl.subject)}</span>` : ''}</div>
     <p class="muted small">${esc(fit)} ${esc(T('This plan is built from your notes with fixed rules: adapt it to your class.'))}</p>
     <div class="box good"><h4>${esc(T('Objectives'))}</h4><p class="muted small">${esc(T('By the end of the lesson, students will be able to:'))}</p>${bullets(pl.objectives)}</div>
-    ${pl.steps.map((s, i) => `<div class="item-card"><h3>${i + 1}. ${esc(s.phase)} · ${esc(T('{n} min', { n: s.minutes }))}</h3>${bullets(s.points)}</div>`).join('')}
+    ${pl.steps.map((s, i) => { const say = sayIt(s.phase); return `<div class="item-card"><h3>${i + 1}. ${esc(s.phase)} · ${esc(T('{n} min', { n: s.minutes }))}</h3>${bullets(s.points)}
+      ${say.length ? `<details class="tip say"><summary>${esc(T('💬 What you could say'))}</summary>${bullets(say)}</details>` : ''}</div>`; }).join('')}
     ${pl.vocabulary.length ? `<div class="box"><h4>${esc(T('Vocabulary'))}</h4><ul>${pl.vocabulary.map((v) => `<li><b>${esc(v.term)}</b>: ${esc(v.def)}</li>`).join('')}</ul></div>` : ''}
     ${pl.checks.length ? `<div class="box"><h4>${esc(T('Questions to ask during the lesson'))}</h4>${pl.checks.map((c) => `<details class="tip"><summary>${esc(c.q)}</summary><p>${esc(c.a)}</p></details>`).join('')}</div>` : ''}
     ${pl.exit.length ? `<div class="box"><h4>${esc(T('Exit ticket'))}</h4>${pl.exit.map((q, i) => `<p><b>${i + 1}. ${esc(q.q)}</b></p>${bullets(q.options.map((o, j) => `${'abcd'[j] ?? j + 1}) ${o}${j === q.answer ? ' ✓' : ''}`))}`).join('')}</div>` : ''}
@@ -874,6 +1086,8 @@ async function tcDefaultSend(text: string) {
     const ideas = tcLast.plan.ideas;
     const c: Coverage = await api.invoke('prep:st:check', { answer: text, ideas });
     tcChat.bot(() => `<h4 class="ask">${esc(T('Your explanation against your notes'))}</h4>${covHtml(c)}`);
+    gainXp(Math.round(c.pct / 10));
+    if (c.pct >= 80) celebrate();
     return;
   }
   if (!tcTopics.length) { tcChat.bot(teachNotesMissing, wireNotes('tab-teach', 'tcn-text')); return; }
@@ -885,6 +1099,50 @@ async function tcDefaultSend(text: string) {
   await tcPlan(tcArgs(t?.id ?? ''));
 }
 
+/** Un «alumno» te hace las preguntas del plan: respondes como en clase y ves una buena respuesta sacada de tus apuntes. */
+async function tcStudents() {
+  if (!tcLast) { tcChat.bot(() => p(T('Prepare a class first: then a student will ask you questions about it.'))); return; }
+  const plan = tcLast.plan, subj = tcLast.args.subject;
+  const items: { q: string; a?: string }[] = [...plan.checks.map((c) => ({ q: c.q, a: c.a })), ...plan.studentQs.map((q) => ({ q }))].slice(0, 6);
+  if (!items.length) { tcChat.bot(() => p(T('Your notes are too short to make up student questions. Add more notes and prepare the class again.'))); return; }
+  const pcts: number[] = [];
+  tcChat.bot(() => p(T('Let us rehearse the class! I am a student and I will ask you {n} questions. Answer as you would in class; after each one I will show you a good answer from your notes.', { n: items.length })));
+  const ask = (i: number) => {
+    const it = items[i];
+    let shown = false;
+    const msg = tcChat.bot(() => `<p class="step-n">${esc(T('Question {a} of {b}', { a: i + 1, b: items.length }))}</p>
+      <p>${esc(T('🙋 A student asks:'))}</p><div class="qtext">${esc(it.q)}</div>
+      ${shown ? '' : `<div class="row">${btn('show', T('Show me a good answer'))}${btn('skip', T('Skip'))}</div>`}`,
+    (el) => on(el, { show: () => { if (!shown) void answer(''); }, skip: () => { if (!shown) { shown = true; msg.update(); next(); } } }));
+    const answer = async (text: string) => {
+      if (shown) return;
+      shown = true; msg.update();
+      tcChat.setMode(null);
+      let good = it.a ?? '';
+      if (!good) { try { const r: { hits: Passage[] } = await api.invoke('prep:st:ask', { q: it.q, subject: subj }); good = r.hits[0]?.snippet ?? ''; } catch { /* sin pasaje */ } }
+      const c: Coverage | null = text && good ? await api.invoke('prep:st:check', { answer: text, ideas: contentWords(good) }) : null;
+      if (c && c.words >= 3) { pcts.push(c.pct); gainXp(1 + Math.round(c.pct / 20)); }
+      tcChat.bot(() => `${c && c.words >= 3 ? covHtml(c) : ''}
+        <div class="box good"><h4>${esc(T('A good answer from your notes'))}</h4><p>${esc(good || T('Your notes do not answer this one: it is a good question to prepare before class.'))}</p></div>
+        <div class="row">${btn('next', i + 1 < items.length ? T('Next question') : T('Finish'), true)}</div>`, (el) => on(el, { next: () => next() }));
+    };
+    tcChat.setMode({ placeholder: () => T('Answer the student as you would in class…'), send: (text) => { tcChat.me(text); void answer(text); } });
+    tcChat.focus();
+    let moved = false;
+    const next = () => { if (moved) return; moved = true; if (i + 1 < items.length) ask(i + 1); else end(); };
+  };
+  const end = () => {
+    tcChat.setMode(null);
+    const avg = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;
+    if (avg !== null && avg >= 70) celebrate();
+    tcChat.bot(() => `<h3>${esc(T('Class rehearsal complete'))}</h3>
+      ${avg === null ? '' : `<div class="tiles"><div class="tile"><b>${pcts.length}</b><span>${esc(T('questions answered'))}</span></div><div class="tile"><b>${avg}%</b><span>${esc(T('of the key ideas covered'))}</span></div></div>`}
+      <p class="verdict ${avg === null ? '' : avg >= 70 ? 'good' : avg >= 40 ? 'mid' : 'low'}">${esc(avg !== null && avg >= 70 ? T('You are ready for the class!') : T('Read the good answers again and try once more: each round you will remember more.'))}</p>
+      <div class="row">${btn('again', T('Practice again'), true)}</div>`, (el) => on(el, { again: () => void tcStudents() }));
+  };
+  ask(0);
+}
+
 function initTeach() {
   const root = $('tab-teach').querySelector<HTMLElement>('.chat-main')!;
   tcChat = new Chat(root, () => ({
@@ -894,10 +1152,12 @@ function initTeach() {
   tcChat.setChips([
     { label: () => T('Prepare the class'), run: () => void tcPlan(tcArgs()), primary: true },
     { label: () => T('Rehearse the explanation'), run: () => { tcChat.bot(() => p(tcLast ? T('Explain the topic below as you would to the class and I will tell you which ideas from your notes you covered.') : T('Prepare a class first, then rehearse your explanation here.'))); tcChat.focus(); } },
+    { label: () => T('Practice student questions'), run: () => void tcStudents() },
     { label: () => T('Add notes'), run: () => openPanel('tab-teach', 'tcn-text') },
   ]);
   tcChat.bot(() => `<h3>${esc(T('Prepare a class'))}</h3>
-    ${p(T('Tell me a topic from your notes, or choose one in the side panel, and I will build a lesson plan: objectives, a minute-by-minute plan, questions to ask, an exit ticket and follow-up tasks. Then you can rehearse your explanation here.'))}`);
+    ${p(T('Tell me a topic from your notes, or choose one in the side panel, and I will build a lesson plan: objectives, a minute-by-minute plan, questions to ask, an exit ticket and follow-up tasks. Then you can rehearse your explanation here.'))}
+    ${p(T('Each step of the plan comes with phrases you could say, and a student can ask you questions so you practice answering them.'))}`);
   $('tc-go').onclick = () => void tcPlan(tcArgs());
   sel('tc-subject').addEventListener('change', (e) => { tcSubject = (e.target as HTMLSelectElement).value; void tcLoad(); });
   bindDocForm({ kind: 'tcn-kind', title: 'tcn-title', subject: 'tcn-subject', text: 'tcn-text', add: 'tcn-add', imp: 'tcn-import', msg: 'tcn-msg' }, () => tcLoad());
@@ -969,6 +1229,7 @@ async function coAgenda(text: string) {
       });
       if (msgTxt) say(msgTxt);
     }, async () => { r = await api.invoke('prep:coach:agenda', args); });
+    gainXp(3);
   } catch (e) { coChat.error(errMsg(e)); }
 }
 
@@ -1009,12 +1270,13 @@ function initCoach() {
 const chats = () => [ivChat, stChat, tcChat, coChat];
 /** app.ts avisa con «langchange» cuando el idioma ya está puesto: todo se repinta sin perder lo que estás haciendo. */
 async function languageChanged() {
-  ivStatsLine(); stStatsLine();
+  ivStatsLine(); stStatsLine(); renderXp();
   await Promise.allSettled([ivPractice.relang(), coPractice.relang(), loadSubjects(), tcLoad(), ivDocs(), stRefresh()]);
   await Promise.allSettled(chats().map((c) => c.relang()));
 }
 
 export function initPrep() {
+  renderXp();
   initPanels();
   initInterview();
   initStudy();

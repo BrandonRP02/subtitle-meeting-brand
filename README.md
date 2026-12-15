@@ -27,7 +27,7 @@ Subtitle Copilot helps you follow and take part in calls in a language that is n
 4. **Summarizes the meeting** when it ends and keeps a **memory for the next call**: what is still pending, what to prepare and what to improve.
 5. **Answers questions about all your past meetings** ("what did I promise Juan about the budget?"), citing the meeting each fact comes from.
 
-It also includes four tabs for **interviews, studying, teaching and meeting skills** that work offline with no AI and no account.
+It also includes four tabs for **interviews, studying, teaching and meeting skills** that work offline with no account. They guide you step by step instead of leaving you in front of a blank page, and they can use your AI provider for example answers if you ask.
 
 > The interface is in **English** by default and can be switched to **Spanish** in Settings. Captions, translation and reply suggestions work in both languages.
 
@@ -74,11 +74,13 @@ It also includes four tabs for **interviews, studying, teaching and meeting skil
 - Connect **Google Calendar or Outlook** with the **private iCal link** of your calendar: no accounts or permissions to grant.
 - The Live screen shows your next meeting and uses it as the topic with one click; a notification a few minutes before reminds you of what was left pending on that topic.
 
-### Interview, Study, Teach and Coach (no AI)
+### Interview, Study, Teach and Coach (work offline; AI optional)
 Four tabs that work **offline**, with a hand-written question bank, fixed rules and your own documents. Each tab is a **chat**: the assistant asks, shows flashcards, quizzes, lesson plans or agendas as messages, and you answer in the box at the bottom. Quick-action buttons sit above the box, and the options and your documents live in a side panel you can hide:
 - **Interview:** 46 bilingual questions from **basic to advanced** (about you, behavioral/STAR, situational, problem solving, closing, work meetings), each with what the interviewer looks for and the structure of a strong answer. A **checklist scores your written answer** (STAR cues, figures, key ideas, filler words, length) and spaced repetition brings back the questions you find hard. Add your **CV** and a **job posting** (`.pdf`, `.docx`, `.txt`, `.md`, pasted or dragged in) to get questions generated from them and to see **which skills the posting asks for that your CV does not mention**.
-- **Study:** turn your notes and assignments into **flashcards**, **quizzes**, **search in your notes** and an **assignment breakdown** that points you to the right part of your own material.
-- **Teach:** pick a topic from your notes and the length of the class and get a **lesson plan**: objectives, a minute-by-minute timeline, vocabulary, questions with answers, an exit ticket and tasks to follow up. Exports to Markdown and lets you rehearse the explanation.
+  **Never start from a blank page:** under each question there are **three hints** (the structure, the ideas worth mentioning, how to start), an **answer template** with `[blanks]` to fill in, a **step-by-step builder** that asks you for each part (Situation → Task → Action → Result) and joins your sentences into one answer, and, if you want, **three example answers written by your AI provider** (short, complete and for little experience) that you can use as a starting point.
+- **Study:** turn your notes and assignments into **flashcards** (with hints, and a check of how much you remembered), **quizzes** (with a 50/50 lifeline and streak bonuses), **search in your notes**, an optional **"explain it simply" with AI** that only uses your notes, and an **assignment breakdown** that points you to the right part of your own material.
+- **Teach:** pick a topic from your notes and the length of the class and get a **lesson plan**: objectives, a minute-by-minute timeline with **phrases you could say** at each step, vocabulary, questions with answers, an exit ticket and tasks to follow up. Exports to Markdown, lets you rehearse the explanation, and a **"student" asks you questions** so you practice answering them, with a good answer taken from your notes after each one.
+- **Points and levels:** practicing in these tabs earns experience points, with a level bar in the sidebar and a small celebration when you do well.
 - **Coach:** measures **your own habits in your saved meetings** (talking time, pace, questions, filler words, interruptions, commitments with a date), helps you **plan a meeting** with a timed agenda and lets you **rehearse 12 work-meeting situations**.
 
 Everything in these tabs is stored on your PC. The checker judges the *form* of an answer, not whether its content is true or good, and says so.
@@ -127,7 +129,7 @@ You can also keep keys in a `.env` file instead of the app: copy `.env.example` 
 
 - Participant identification is lightweight: clearly different voices are separated well, but two very similar voices may be merged, and you can fix the names afterwards.
 - The calendar is read through its iCal link (read-only); very complex recurrences are approximated.
-- The Interview, Study, Teach and Coach tabs run on rules, not AI. PDFs must contain text: scanned (image-only) or password-protected PDFs can't be read.
+- The Interview, Study, Teach and Coach tabs run on rules; AI is only used when you press «Example answers (AI)» or «Explain it simply (AI)», and it then receives only the question (plus your CV and job posting if you allow it) or the excerpts of your notes it needs. PDFs must contain text: scanned (image-only) or password-protected PDFs can't be read.
 - Study tools are for learning from **your own material**; don't use them where your school or exam rules forbid outside help.
 - The blurred background on Windows 10 is a simulated capture that refreshes when the window moves.
 
