@@ -504,6 +504,16 @@ body.mini .xp-box, body.mini .xp-toast { display: none !important; }
 button.ghost.new-session { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ns-ic { font-weight: 700; color: var(--accent-text); }
 
+/* ---------- Entrevista simulada y «Deshacer» ---------- */
+.mock-card { border: 1px solid rgba(77,141,255,.4); border-radius: var(--r-lg); padding: 12px 14px; background: linear-gradient(135deg, rgba(77,141,255,.08), rgba(62,207,142,.05)); }
+.mock-card h3 { margin-top: 0 !important; }
+.mock-clock { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 15px; color: var(--accent-text); padding: 1px 9px; border-radius: 999px; background: var(--accent-soft); }
+.mock-clock.late { color: #fff; background: var(--red); animation: blink 1s ease-in-out infinite; }
+.mock-bar { height: 5px; border-radius: 9px; background: var(--line-2); overflow: hidden; margin: 2px 0 8px; }
+.mock-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--red), var(--amber) 30%, var(--green)); transition: width .5s linear; }
+.undo-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border-radius: var(--r); background: var(--amber-soft); border: 1px solid rgba(240,180,41,.3); }
+.undo-bar span { flex: 1; font-size: 13px; }
+
 /* ---------- Micrófono de la caja de escritura ---------- */
 .mic { flex: none; width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--line-2); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; transition: background .12s, color .12s; }
 .mic:hover { background: var(--hover); color: var(--text); }

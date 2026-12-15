@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.8.0
+
+- **Mock interview.** In Interview, «🎤 Mock interview» asks the questions one after another, from basic to advanced, like the real one: 2 minutes each with a countdown, no hints and no score until the end. Answer out loud (recommended) or by writing; when the time is up, what you have is saved and the next question comes. At the end you get a full report: overall score, a bar per question, your voice (pace, intonation, fillers), what to improve first with how to do it, what you already do well and your answers. «Save the report as PDF» creates a clean document to print or share.
+- **«New session» can be undone.** The documents of the previous session now go to a trash on your PC instead of being deleted, and an «Undo» button brings them back (for 7 days; older ones are deleted for good).
+- **Exam date and reminders.** In Study you can set the date of your exam: the app counts the days and tells you how many cards to review each day. An optional daily reminder (a Windows notification, once a day between 9:00 and 21:00) tells you when flashcards or interview questions are due and when the exam is close; clicking it opens the right tab. It can be turned off in Settings.
+- **Your points are saved with your progress** (in the app data, not in the browser storage), so they are kept with the rest of your practice. Existing points are moved over automatically.
+- **Voice pace by language:** the comfortable pace is 110–170 words per minute in English and 130–190 in Spanish, so Spanish answers are no longer marked as too fast.
+- **The speech engine starts when you press the microphone,** and if it is the first time you see a notice while it loads, instead of a long wait with no explanation.
+- Under the hood: the practice tabs are split into one module per tab; the build uses the latest GitHub Actions; and the release workflow can sign the Windows installer (Azure Trusted Signing or a .pfx certificate) when the maintainer configures one (see the README).
+
+### Español
+
+- **Entrevista simulada.** En Entrevista, «🎤 Entrevista simulada» hace las preguntas una tras otra, de básicas a avanzadas, como en la real: 2 minutos cada una con cuenta atrás, sin ayudas y sin nota hasta el final. Responde en voz alta (recomendado) o por escrito; cuando se acaba el tiempo, se guarda lo que tengas y llega la siguiente pregunta. Al final recibes un informe completo: nota global, una barra por pregunta, tu voz (ritmo, entonación, muletillas), qué mejorar primero y cómo hacerlo, lo que ya haces bien y tus respuestas. «Guardar el informe en PDF» crea un documento limpio para imprimir o compartir.
+- **«Nueva sesión» se puede deshacer.** Los documentos de la sesión anterior ahora van a una papelera en tu PC en lugar de borrarse, y un botón «Deshacer» los recupera (durante 7 días; los más antiguos se borran definitivamente).
+- **Fecha del examen y recordatorios.** En Estudio puedes poner la fecha de tu examen: la app cuenta los días y te dice cuántas tarjetas repasar cada día. Un recordatorio diario opcional (un aviso de Windows, una vez al día entre las 9:00 y las 21:00) te avisa cuando tienes tarjetas o preguntas de entrevista pendientes y cuando el examen está cerca; al pulsarlo se abre la pestaña correspondiente. Se puede desactivar en Ajustes.
+- **Tus puntos se guardan con tu progreso** (en los datos de la app, no en el almacenamiento del navegador), así que se conservan junto con el resto de tu práctica. Los puntos que ya tenías se pasan solos.
+- **Ritmo de voz según el idioma:** el ritmo cómodo es de 110–170 palabras por minuto en inglés y 130–190 en español, así que las respuestas en español ya no salen como demasiado rápidas.
+- **El motor de voz arranca al pulsar el micrófono** y, si es la primera vez, verás un aviso mientras se carga en lugar de una espera larga sin explicación.
+- Por dentro: las pestañas de práctica están divididas en un módulo por pestaña; la compilación usa las últimas GitHub Actions; y el flujo de publicación puede firmar el instalador de Windows (Azure Trusted Signing o un certificado .pfx) cuando el mantenedor configura uno (ver el README).
+
 ## v0.7.0
 
 - **Answer by voice, and get feedback on your tone.** A microphone button in the chat records your answer; it is turned into text on your PC (the same Whisper engine as the captions, no internet) and evaluated as usual, plus a «Your voice and tone» card: pace (words per minute), pauses, intonation (lively or monotone), volume and fillers, each with a gauge, what it means and a tip. Works in Interview, Coach rehearsals and Teach (explanation and student questions); elsewhere it dictates into the box.

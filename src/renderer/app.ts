@@ -515,6 +515,8 @@ function renderCalendar() {
   $('cal-use').onclick = () => { topicInput.value = next.title; sendTopic(); };
 }
 api.on('calendar', (evs: UpcomingEvent[]) => { calEvents = evs; renderCalendar(); });
+// El aviso diario de repaso abre la pestaña que toca (Estudio o Entrevista)
+api.on('open-tab', (t: string) => document.querySelector<HTMLButtonElement>(`nav button[data-tab="${t}"]`)?.click());
 api.on('calendar-use', (e: UpcomingEvent) => {
   document.querySelector<HTMLButtonElement>('nav button[data-tab="live"]')?.click();
   if (!running) { topicInput.value = e.title; sendTopic(); }

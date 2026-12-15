@@ -35,6 +35,21 @@ export async function exportPdf(win: BrowserWindow | null, m: Meeting): Promise<
   } finally { w.destroy(); }
 }
 
+/** Guarda en PDF un documento ya montado (el informe de la entrevista simulada), con la misma ventana oculta sin JavaScript. */
+export async function htmlToPdf(win: BrowserWindow | null, title: string, html: string): Promise<string | null> {
+  const name = `${title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'report'} ${new Date().toISOString().slice(0, 10)}.pdf`;
+  const opts = { defaultPath: name, filters: [{ name: 'PDF', extensions: ['pdf'] }] };
+  const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+  if (r.canceled || !r.filePath) return null;
+  const w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });
+  try {
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    const pdf = await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 } });
+    writeFileSync(r.filePath, pdf);
+    return r.filePath;
+  } finally { w.destroy(); }
+}
+
 /** Abre un borrador de correo con el resumen, dirigido a los asistentes del calendario (si los hay). */
 export async function exportEmail(m: Meeting) {
   const to = (m.attendees ?? []).map((a) => a.email).filter(Boolean).join(',');

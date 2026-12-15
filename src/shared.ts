@@ -76,6 +76,7 @@ export interface Settings {
   calendarLeadMin: number;   // cuántos minutos antes
   notionParent: string;      // página de Notion donde exportar (enlace o id)
   autoUpdate: boolean;       // buscar e instalar actualizaciones automáticamente
+  prepReminders: boolean;    // aviso diario de repaso (tarjetas y preguntas pendientes, cuenta atrás del examen)
   uiLang: 'en' | 'es';     // idioma de la interfaz (y de los resúmenes y documentos); inglés por defecto
 }
 
@@ -106,6 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
   calendarLeadMin: 5,
   notionParent: '',
   autoUpdate: true,
+  prepReminders: true,
   uiLang: 'en',
 };
 

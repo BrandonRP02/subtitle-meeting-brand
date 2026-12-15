@@ -81,13 +81,14 @@ It also includes four tabs for **interviews, studying, teaching and meeting skil
 ### Interview, Study, Teach and Coach (work offline; AI optional)
 Four tabs that work **offline**, with a hand-written question bank, fixed rules and your own documents. Each tab is a **chat**: the assistant asks, shows flashcards, quizzes, lesson plans or agendas as messages, and you answer in the box at the bottom. Quick-action buttons sit above the box, and the options and your documents live in a side panel you can hide:
 - **Interview:** 46 bilingual questions from **basic to advanced** (about you, behavioral/STAR, situational, problem solving, closing, work meetings), each with what the interviewer looks for and the structure of a strong answer. A **checklist scores your written answer** (STAR cues, figures, key ideas, filler words, length) and spaced repetition brings back the questions you find hard. Add your **CV** and a **job posting** (`.pdf`, `.docx`, `.txt`, `.md`, pasted or dragged in) to get questions generated from them and to see **which skills the posting asks for that your CV does not mention**.
+  **Mock interview:** the questions one after another, like the real one, with **2 minutes each**, no hints and no score until the end; then a **full report** (overall score, each question, your voice, what to improve first and what you already do well) that you can **save as PDF**.
   **Never start from a blank page:** under each question there are **three hints** (the structure, the ideas worth mentioning, how to start), an **answer template** with `[blanks]` to fill in, a **step-by-step builder** that asks you for each part (Situation → Task → Action → Result) and joins your sentences into one answer, and, if you want, **three example answers written by your AI provider** (short, complete and for little experience) that you can use as a starting point.
-- **Study:** turn your notes and assignments into **flashcards** (with hints, and a check of how much you remembered), **quizzes** (with a 50/50 lifeline and streak bonuses), **search in your notes**, an optional **"explain it simply" with AI** that only uses your notes, and an **assignment breakdown** that points you to the right part of your own material.
+- **Study:** turn your notes and assignments into **flashcards** (with hints, and a check of how much you remembered), **quizzes** (with a 50/50 lifeline and streak bonuses), **search in your notes**, an optional **"explain it simply" with AI** that only uses your notes, and an **assignment breakdown** that points you to the right part of your own material. Set your **exam date** and it tells you how many cards to review each day.
 - **Teach:** pick a topic from your notes and the length of the class and get a **lesson plan**: objectives, a minute-by-minute timeline with **phrases you could say** at each step, vocabulary, questions with answers, an exit ticket and tasks to follow up. Exports to Markdown, lets you rehearse the explanation, and a **"student" asks you questions** so you practice answering them, with a good answer taken from your notes after each one.
-- **Answer by voice:** press the microphone and say your answer. It is transcribed on your PC and you also get a **voice and tone report** (pace, pauses, intonation, volume and filler words) with simple gauges and tips.
+- **Answer by voice:** press the microphone and say your answer. It is transcribed on your PC and you also get a **voice and tone report** (pace, pauses, intonation, volume and filler words) with simple gauges and tips. The comfortable pace depends on the language (English 110–170 words per minute, Spanish 130–190).
 - **Easy to understand at a glance:** each question shows its structure as a picture (📍 Situation → 🎯 Task → 🛠️ Action → 🏆 Result), and the evaluation shows a map of your answer, a score ring, bars per point, what to improve explained one by one and a **stronger version of your own answer** to practice.
-- **Sessions:** paste the job posting and your CV (or your notes) and press **Start session**; that data belongs to that session. **New session** starts again from zero and deletes the previous session's documents.
-- **Points and levels:** practicing in these tabs earns experience points, with a level bar in the sidebar and a small celebration when you do well.
+- **Sessions:** paste the job posting and your CV (or your notes) and press **Start session**; that data belongs to that session. **New session** starts again from zero; the previous session's documents go to a trash on your PC and **Undo** brings them back for 7 days.
+- **Points and levels:** practicing in these tabs earns experience points, with a level bar in the sidebar and a small celebration when you do well. An optional **daily reminder** (a Windows notification, once a day) tells you when flashcards or questions are due and how many days are left until your exam.
 - **Coach:** measures **your own habits in your saved meetings** (talking time, pace, questions, filler words, interruptions, commitments with a date), helps you **plan a meeting** with a timed agenda and lets you **rehearse 12 work-meeting situations**.
 
 Everything in these tabs is stored on your PC. The checker judges the *form* of an answer, not whether its content is true or good, and says so.
@@ -122,6 +123,15 @@ When you save a key the app checks it and lists the models available on your acc
 You can also keep keys in a `.env` file instead of the app: copy `.env.example` to `.env` and fill in only the providers you use. Keys saved in Settings take priority.
 
 **Requirements:** Windows 10 or 11 (64-bit) and, for the AI features, an API key from one of the providers above.
+
+### Signing the installer (for maintainers)
+
+Pushing a `vX.Y.Z` tag builds and publishes the installer. It is signed automatically as soon as one of these is set up in the repository (**Settings › Secrets and variables › Actions**); without them it is published unsigned, as now:
+
+- **Azure Trusted Signing** (the cheapest option for individuals): create a Trusted Signing account and certificate profile in Azure and an app registration with the *Trusted Signing Certificate Profile Signer* role. Then add the secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, and the variables `AZURE_SIGNING_ENDPOINT` (e.g. `https://eus.codesigning.azure.net`), `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE` and `AZURE_SIGNING_PUBLISHER` (the name on the certificate).
+- **A code-signing certificate (.pfx)** from a certificate authority: add the secrets `CSC_LINK` (the .pfx encoded in base64) and `CSC_KEY_PASSWORD`.
+
+The release job prints the signature status of the installer, so you can check it worked. A signed installer stops the SmartScreen warning once the certificate builds reputation.
 
 ## Privacy and security
 

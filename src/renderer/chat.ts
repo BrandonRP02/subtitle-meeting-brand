@@ -138,6 +138,11 @@ export class Chat {
   }
   focus() { if (!this.input.disabled) this.input.focus({ preventScroll: true }); }
 
+  /** ¿Se está grabando ahora? (la entrevista simulada para la grabación cuando se acaba el tiempo) */
+  get recording() { return !!this.rec; }
+  /** Para la grabación en curso: lo grabado se transcribe y se entrega como siempre. */
+  stopRecording() { return this.stopVoice(); }
+
   // ---------- Voz: grabar, transcribir en el equipo y analizar el tono ----------
   private async startVoice() {
     if (this.voiceBusy) return;
@@ -151,6 +156,7 @@ export class Chat {
       this.error(denied ? T('Windows is blocking the microphone for this app: allow it in Settings › Privacy & security › Microphone (desktop apps), then try again.') : T('Could not use the microphone ({msg}).', { msg: (e as Error).message }));
       return;
     }
+    void window.api.invoke('prep:voice:warm').catch(() => {});   // el motor se carga mientras hablas
     box.classList.add('recording');
     this.micBtn.innerHTML = STOP_ICON;
     this.micBtn.title = T('Stop recording');
@@ -176,9 +182,11 @@ export class Chat {
     this.micBtn.disabled = true;
     this.noteEl.textContent = T('✍️ Turning your voice into text (on this PC)…');
     try {
+      // La primera vez el modelo aún se está cargando: se avisa para que no parezca que se colgó
+      if (!(await window.api.invoke('prep:voice:ready').catch(() => true))) this.noteEl.textContent = T('⏳ Preparing the speech engine (only the first time, a few seconds), then I will turn your voice into text…');
       const text = String(await window.api.invoke('prep:voice:transcribe', { pcm, lang: cur.voice?.lang() ?? 'auto' }) ?? '').trim();
       if (!text) { this.error(T('I could not hear any words. Check that the microphone is on and speak a little closer.')); return; }
-      if (cur.voice) await cur.voice.onResult(text, analyzeVoice(pcm, text));
+      if (cur.voice) await cur.voice.onResult(text, analyzeVoice(pcm, text, cur.voice.lang()));
       else { this.input.value = (this.input.value.trim() ? this.input.value.trim() + ' ' : '') + text; this.grow(); this.focus(); }
     } catch (e) {
       this.error(String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));

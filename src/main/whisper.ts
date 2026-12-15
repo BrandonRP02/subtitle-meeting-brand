@@ -143,6 +143,9 @@ export class Whisper {
   /** Detiene el servidor y libera la VRAM/RAM del modelo. */
   stop() { this.stopped = true; this.proc?.kill(); this.proc = undefined; this.backend = ''; }
 
+  /** ¿El servidor responde ya (modelo cargado)? */
+  ready() { return this.alive(); }
+
   private async alive() {
     try { await fetch(BASE, { signal: AbortSignal.timeout(800) }); return true; } catch { return false; }
   }

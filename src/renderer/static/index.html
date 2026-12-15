@@ -227,6 +227,8 @@
                     <select id="stq-n"><option>5</option><option selected>10</option><option>20</option></select>
                   </label>
                 </div>
+                <label><span>Exam date <small>(optional)</small></span><input type="date" id="st-exam" /></label>
+                <p class="muted small" id="st-exam-plan"></p>
               </div>
               <div class="panel-sec dropzone">
                 <h3>Library</h3>
@@ -515,6 +517,7 @@
               <label class="switch"><input type="checkbox" name="hideOverlayFromCapture" /><span></span>Hide overlay and mini mode while screen sharing</label>
               <label class="switch"><input type="checkbox" name="pauseOnFullscreen" /><span></span>With a full-screen game or app, pause the glass background and provisional captions</label>
               <label class="switch"><input type="checkbox" name="autoUpdate" /><span></span>Check for updates automatically</label>
+              <label class="switch"><input type="checkbox" name="prepReminders" /><span></span>Remind me to practice (flashcards and questions due today, exam countdown)</label>
             </div>
             <div class="form-foot"><button class="cta small" type="submit">Save changes</button><span id="saved" class="muted"></span></div>
           </form>

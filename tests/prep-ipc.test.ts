@@ -294,3 +294,29 @@ test('sesiones: cada pestaña ve solo los documentos de su sesión y «Nueva ses
   assert.ok(!(await call('prep:docs:list')).some((d: { id: string }) => d.id === legacyNotes.id));
   await assert.rejects(call('prep:session:new', 'nope'), /Unknown tab/);
 });
+
+test('papelera: «Nueva sesión» se puede deshacer y lo añadido en la sesión nueva no se pierde', async () => {
+  const a = await call('prep:docs:add', { kind: 'cv', text: 'CV for the undo test: SQL, Python and five years at Acme.', tab: 'interview' });
+  const r = await call('prep:session:new', 'interview');
+  assert.ok(r.removed >= 1);
+  assert.ok(!(await call('prep:docs:list')).some((d: { id: string }) => d.id === a.id));       // fuera de la biblioteca…
+  assert.equal((await call('prep:session:info', 'interview')).undo, r.removed);                // …pero recuperable
+  const b = await call('prep:docs:add', { kind: 'job', text: 'Job posting added in the new session.', tab: 'interview' });
+  const u = await call('prep:session:undo', 'interview');
+  assert.ok(u.restored >= 1);
+  const ids = (await call('prep:docs:list', 'interview')).map((d: { id: string }) => d.id);
+  assert.ok(ids.includes(a.id) && ids.includes(b.id));                                         // vuelve lo anterior y se queda lo nuevo
+  await assert.rejects(call('prep:session:undo', 'interview'), /nothing to undo/);
+});
+
+test('puntos de experiencia y fecha del examen con su plan de repaso', async () => {
+  const x0 = await call('prep:xp:get');
+  assert.equal(await call('prep:xp:add', 12), x0 + 12);
+  assert.equal(await call('prep:xp:get'), x0 + 12);
+  const dt = new Date(Date.now() + 5 * 86400000), pad = (n: number) => String(n).padStart(2, '0');
+  const d = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;                 // fecha local
+  const plan = await call('prep:exam:set', d);
+  assert.equal(plan.days, 5);
+  assert.equal((await call('prep:exam:get')).date, d);
+  assert.equal(await call('prep:exam:set', ''), null);                                         // se borra
+});

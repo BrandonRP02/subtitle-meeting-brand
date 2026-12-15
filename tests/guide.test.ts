@@ -125,3 +125,15 @@ test('análisis de la voz: ritmo, pausas, entonación y muletillas', () => {
   const silence = analyzeVoice(new Float32Array(SR * 2), '');
   assert.equal(silence.score, 0);
 });
+
+test('ritmo de voz según el idioma: lo cómodo en español es algo más rápido', async () => {
+  const { guessLang, PACE } = await import('../src/renderer/voice');
+  assert.equal(guessLang('Pues en mi último trabajo lideré el equipo y la migración de datos'), 'es');
+  assert.equal(guessLang('At my last job I led the team and the data migration'), 'en');
+  assert.ok(PACE.es[1] > PACE.en[1]);
+  const pcm = synth([{ s: 10, f0: 150, vib: 3 }], 0.2);
+  const text = Array(30).fill('palabra').join(' ');                                            // ≈ 175 palabras por minuto
+  const es = analyzeVoice(pcm, text, 'es'), en = analyzeVoice(pcm, text, 'en');
+  assert.equal(es.lang, 'es'); assert.equal(es.paceHi, PACE.es[1]);
+  assert.ok(es.parts.pace > en.parts.pace, `es ${es.parts.pace} · en ${en.parts.pace}`);
+});

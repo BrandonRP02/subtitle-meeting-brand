@@ -16,8 +16,8 @@ jobs:
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # the tests don't launch Electron
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -35,17 +35,47 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run release
+      # Code signing is optional and is turned on by adding repository secrets/variables (see README › Signing the installer):
+      # - Azure Trusted Signing: secrets AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and variables
+      #   AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE, AZURE_SIGNING_PUBLISHER.
+      # - A .pfx certificate: secrets CSC_LINK (base64 of the .pfx) and CSC_KEY_PASSWORD.
+      # Without them the installer is built unsigned, exactly as before.
+      - name: Build the installer (signed when a certificate is configured)
+        shell: bash
         env:
-          # Optional code signing: add these repository secrets once you have a certificate
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZ_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZ_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZ_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          AZ_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+        run: |
+          node build.mjs --prod
+          ARGS=()
+          if [ -n "$AZURE_CLIENT_SECRET" ] && [ -n "$AZ_ENDPOINT" ] && [ -n "$AZ_ACCOUNT" ] && [ -n "$AZ_PROFILE" ] && [ -n "$AZ_PUBLISHER" ]; then
+            echo "Signing with Azure Trusted Signing"
+            unset CSC_LINK CSC_KEY_PASSWORD
+            ARGS+=("-c.win.azureSignOptions.endpoint=$AZ_ENDPOINT" "-c.win.azureSignOptions.codeSigningAccountName=$AZ_ACCOUNT"
+                   "-c.win.azureSignOptions.certificateProfileName=$AZ_PROFILE" "-c.win.azureSignOptions.publisherName=$AZ_PUBLISHER")
+          elif [ -n "$CSC_LINK" ]; then
+            echo "Signing with the .pfx certificate"
+          else
+            echo "No signing certificate configured: the installer is not signed"
+            unset CSC_LINK CSC_KEY_PASSWORD
+          fi
+          npx electron-builder --win --publish never "${ARGS[@]}"
+      - name: Show the signature of the installer
+        shell: pwsh
+        run: Get-ChildItem release/Subtitle-Copilot-Setup-*.exe | ForEach-Object { $s = Get-AuthenticodeSignature $_.FullName; "$($_.Name): $($s.Status) $($s.SignerCertificate.Subject)" }
       # A single release per tag with every file (when electron-builder publishes, it uploads in parallel and
       # can create duplicate releases). The notes come from this version's section in CHANGELOG.md.
       - name: Publish to GitHub Releases
@@ -56,4 +86,5 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           while gh release view "$TAG" >/dev/null 2>&1; do gh release delete "$TAG" --yes; done
           awk -v v="## $TAG" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
-          gh release create "$TAG" --title "Subtitle Copilot $TAG" --notes-file notes.md             release/Subtitle-Copilot-Setup-*.exe release/Subtitle-Copilot-Setup-*.exe.blockmap release/latest.yml
+          gh release create "$TAG" --title "Subtitle Copilot $TAG" --notes-file notes.md \
+            release/Subtitle-Copilot-Setup-*.exe release/Subtitle-Copilot-Setup-*.exe.blockmap release/latest.yml

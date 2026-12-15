@@ -12,7 +12,9 @@ import { gapAnalysis, questionsFromDocs, questionsFromPack } from './docs';
 import { IMPORT_EXTS, extractText } from './extract';
 import { analyzeAssignment, buildCards, buildQuiz, coverage, searchDocs, STUDY_KINDS, type StudyDoc } from './study';
 import { interviewStats, recordAttempt, studyStats } from './progress';
-import { addDoc, deleteDoc, endSession, getDoc, inSession, listDocs, loadPrep, savePrep, sessionDocs, type PrepSession, type PrepState } from './prep-store';
+import { addDoc, deleteDoc, endSession, getDoc, inSession, listDocs, loadPrep, purgeTrash, savePrep, sessionDocs, undoable, undoSession, type PrepSession, type PrepState } from './prep-store';
+import { Notification } from 'electron';
+import { htmlToPdf } from './export';
 import { buildLesson, lessonMarkdown, lessonTopics } from './teach';
 import { agendaMarkdown, buildAgenda, coachOverview, type MeetingKind } from './coach';
 import { allMeetings } from './store';
@@ -104,19 +106,88 @@ export function registerPrepIpc(getWin: () => BrowserWindow | null, getSettings?
     return { text, sources: hits.map((h) => `${h.doc}${h.heading ? ' › ' + h.heading : ''}`) };
   });
   // ---------- Sesiones ----------
+  try { purgeTrash(); } catch { /* sin papelera todavía */ }
   ipcMain.handle('prep:session:info', (_, tab: unknown) => {
     const t = tabOf(tab) ?? 'interview', s = sessionOf(t);
-    return { startedAt: s.startedAt, docs: listDocs().filter((m) => inSession(m, t, s)) };
+    return { startedAt: s.startedAt, docs: listDocs().filter((m) => inSession(m, t, s)), undo: undoable(t, s) };
   });
-  /** Sesión nueva desde cero: los documentos de la sesión anterior se borran de este equipo (el progreso de repaso se queda). */
+  /** Sesión nueva desde cero: los documentos de la sesión anterior van a la papelera (se puede deshacer 7 días). */
   ipcMain.handle('prep:session:new', (_, tab: unknown) => {
     const t = tabOf(tab);
     if (!t) throw new Error(T('Unknown tab'));
     const old = sessionOf(t);
-    state.sessions![t] = { id: randomUUID(), startedAt: Date.now(), legacy: false };
+    const next: PrepSession = { id: randomUUID(), startedAt: Date.now(), legacy: false };
+    state.sessions![t] = next;
     savePrep(state);
-    return { removed: endSession(t, old, state.sessions!) };
+    return { removed: endSession(t, old, state.sessions!, next) };
   });
+  ipcMain.handle('prep:session:undo', (_, tab: unknown) => {
+    const t = tabOf(tab);
+    if (!t) throw new Error(T('Unknown tab'));
+    const r = undoSession(t, sessionOf(t));
+    if (!r) throw new Error(T('There is nothing to undo (the previous session is only kept for 7 days).'));
+    state.sessions![t] = r.session;
+    savePrep(state);
+    return { restored: r.restored };
+  });
+
+  // ---------- Informe de la entrevista simulada en PDF ----------
+  ipcMain.handle('prep:report:pdf', (_, o: { title?: string; html?: string }) => {
+    const html = str(o?.html, 2_000_000);
+    if (!/^<!doctype html>/i.test(html)) throw new Error(T('The report is empty.'));
+    return htmlToPdf(getWin(), str(o?.title, 120), html);
+  });
+
+  // ---------- Puntos de experiencia ----------
+  ipcMain.handle('prep:xp:get', () => state.xp ?? 0);
+  ipcMain.handle('prep:xp:add', (_, n: unknown) => { state.xp = (state.xp ?? 0) + int(n, 0, 500, 0); savePrep(state); return state.xp; });
+
+  // ---------- Estudio: fecha del examen y plan de repaso hasta ese día ----------
+  const examPlan = () => {
+    const date = sessionOf('study').exam;
+    if (!date) return null;
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const days = Math.round((new Date(date + 'T00:00:00').getTime() - start.getTime()) / 86400000);   // días de calendario: hoy = 0, mañana = 1
+    const cards = cardsFor().map(withStatus);
+    const pending = cards.filter((c) => c.status !== 'later').length;
+    return { date, days, total: cards.length, perDay: days > 0 ? Math.ceil(pending / days) : pending };
+  };
+  ipcMain.handle('prep:exam:get', () => examPlan());
+  ipcMain.handle('prep:exam:set', (_, date: unknown) => {
+    const d = str(date, 10);
+    const s = sessionOf('study');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) s.exam = d; else delete s.exam;
+    savePrep(state);
+    return examPlan();
+  });
+
+  // ---------- Recordatorio diario de repaso (aviso de Windows, una vez al día entre las 9 y las 21 h) ----------
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const remind = () => {
+    try {
+      const s = getSettings?.();
+      if (!s || s.prepReminders === false || !Notification.isSupported()) return;
+      const h = new Date().getHours();
+      if (h < 9 || h >= 21 || state.lastReminder === today()) return;
+      const cards = studyStats(cardsFor(), state.srs).due;
+      const questions = state.history.length ? interviewStats(state.history, state.srs, buildPool(practiceLang(undefined))).due : 0;
+      const exam = examPlan();
+      const soon = exam && exam.days >= 0 && exam.days <= 14;
+      if (!cards && !questions && !soon) return;
+      const lines = [
+        cards || questions ? T('To review today: {c} flashcards and {q} interview questions.', { c: cards, q: questions }) : '',
+        !soon ? '' : exam!.days === 0 ? T('Your exam is today. A quick review now helps!')
+          : (exam!.days === 1 ? T('Your exam is tomorrow.') : T('Your exam is in {d} days.', { d: exam!.days })) + (exam!.perDay ? ' ' + T('Review about {n} cards a day.', { n: exam!.perDay }) : ''),
+      ].filter(Boolean);
+      const n = new Notification({ title: T('Time to practice ✨'), body: lines.join('\n'), silent: false });
+      n.on('click', () => { const w = getWin(); if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); w.webContents.send('open-tab', cards || soon ? 'study' : 'interview'); } });
+      n.show();
+      state.lastReminder = today();
+      savePrep(state);
+    } catch { /* un aviso que falla no debe molestar */ }
+  };
+  setTimeout(remind, 90_000).unref?.();
+  setInterval(remind, 3_600_000).unref?.();
 
   // ---------- Biblioteca de documentos (con `tab`: solo los de la sesión actual de esa pestaña) ----------
   ipcMain.handle('prep:docs:list', (_, tab?: unknown) => { const t = tabOf(tab); return t ? listDocs().filter((m) => inSession(m, t, sessionOf(t))) : listDocs(); });

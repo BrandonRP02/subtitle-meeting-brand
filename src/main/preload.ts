@@ -15,11 +15,12 @@ const INVOKE = new Set([
   'prep:iv:gap', 'prep:iv:state', 'prep:iv:start', 'prep:iv:evaluate', 'prep:iv:grade', 'prep:iv:relang',
   'prep:st:stats', 'prep:st:cards', 'prep:st:grade', 'prep:st:quiz', 'prep:st:quizResult', 'prep:st:ask', 'prep:st:assign', 'prep:st:check', 'prep:reset',
   'prep:teach:topics', 'prep:teach:plan', 'prep:teach:save', 'prep:coach:overview', 'prep:coach:agenda', 'prep:coach:save',
-  'prep:ai:examples', 'prep:ai:explain', 'prep:voice:transcribe', 'prep:session:info', 'prep:session:new',
+  'prep:ai:examples', 'prep:ai:explain', 'prep:voice:transcribe', 'prep:voice:warm', 'prep:voice:ready', 'prep:session:info', 'prep:session:new',
+  'prep:session:undo', 'prep:xp:get', 'prep:xp:add', 'prep:exam:get', 'prep:exam:set', 'prep:report:pdf',
 ]);
 const EVENTS = new Set([
   'caption', 'suggestions', 'error', 'notice', 'settings', 'mini', 'pin', 'bounds', 'backdrop', 'brief', 'summary-status',
-  'translation', 'sug-copied', 'speakers', 'calendar', 'calendar-use', 'usage', 'setup', 'update', 'fullscreen',
+  'translation', 'sug-copied', 'speakers', 'calendar', 'calendar-use', 'usage', 'setup', 'update', 'fullscreen', 'open-tab',
 ]);
 
 const api = {

@@ -19,9 +19,21 @@ export interface VoiceReport {
   loudVar: number;        // variación del volumen (dB)
   fillers: number;        // muletillas por cada 100 palabras
   fillerList: string[];
+  lang: 'en' | 'es';      // idioma con que se juzga el ritmo
+  paceLo: number; paceHi: number;   // ritmo cómodo para ese idioma (palabras por minuto)
   score: number;          // 0-100: cómo suena, no qué dices
   parts: Record<'pace' | 'pauses' | 'intonation' | 'volume' | 'fillers', number>;   // 0-100 cada aspecto
 }
+
+/** Ritmo cómodo al hablar, en palabras por minuto: el español se habla algo más rápido que el inglés. */
+export const PACE: Record<'en' | 'es', [number, number]> = { en: [110, 170], es: [130, 190] };
+const ES_HINT = /(?<![\p{L}])(que|de|el|la|los|las|y|en|un|una|por|para|con|mi|es|fue|pero|como|porque|cuando|también)(?![\p{L}])/gu;
+const EN_HINT = /(?<![\p{L}])(the|and|of|to|in|a|my|is|was|for|with|that|it|i|we|but|because|when|also)(?![\p{L}])/gu;
+/** Idioma del texto (es/en) por sus palabras más comunes; sirve cuando no se sabe en qué idioma se respondió. */
+export const guessLang = (text: string): 'en' | 'es' => {
+  const t = text.toLowerCase();
+  return (t.match(ES_HINT)?.length ?? 0) > (t.match(EN_HINT)?.length ?? 0) ? 'es' : 'en';
+};
 
 const FILLERS = ['um', 'uh', 'uhm', 'umm', 'erm', 'eh', 'em', 'mmm', 'hmm', 'este', 'o sea', 'you know', 'i mean', 'pues nada', 'digamos', 'como que', 'sort of', 'kind of', 'basically', 'básicamente', 'en plan'];
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -49,7 +61,9 @@ const sd = (a: number[]) => { const m = mean(a); return a.length > 1 ? Math.sqrt
 /** 100 dentro de [lo, hi]; baja de forma lineal hasta 0 a una distancia `fade` fuera del rango. */
 const band = (v: number, lo: number, hi: number, fade: number) => Math.round(100 * Math.max(0, Math.min(1, v < lo ? 1 - (lo - v) / fade : v > hi ? 1 - (v - hi) / fade : 1)));
 
-export function analyzeVoice(pcm: Float32Array, transcript: string): VoiceReport {
+export function analyzeVoice(pcm: Float32Array, transcript: string, language?: string): VoiceReport {
+  const lang: 'en' | 'es' = language === 'es' || language === 'en' ? language : guessLang(transcript);
+  const [paceLo, paceHi] = PACE[lang];
   const hop = 480;                                         // 30 ms
   const frames = Math.floor(pcm.length / hop);
   const rms: number[] = [];
@@ -69,7 +83,7 @@ export function analyzeVoice(pcm: Float32Array, transcript: string): VoiceReport
 
   if (first < 0) {
     return { seconds, active: 0, speaking: 0, words, wpm: 0, pauses: 0, longPauses: 0, longest: 0, pitchHz: 0, pitchVar: 0, loudDb: -90, loudVar: 0,
-      fillers: words ? Math.round((1000 * fillerHits.length) / words) / 10 : 0, fillerList: [...new Set(fillerHits)], score: 0,
+      fillers: words ? Math.round((1000 * fillerHits.length) / words) / 10 : 0, fillerList: [...new Set(fillerHits)], score: 0, lang, paceLo, paceHi,
       parts: { pace: 0, pauses: 0, intonation: 0, volume: 0, fillers: 0 } };
   }
   const active = ((last - first + 1) * hop) / SR;
@@ -100,7 +114,7 @@ export function analyzeVoice(pcm: Float32Array, transcript: string): VoiceReport
   const loudDb = Math.round(mean(loud)), loudVar = Math.round(sd(loud) * 10) / 10;
 
   const parts = {
-    pace: words >= 5 ? band(wpm, 110, 170, 60) : 50,
+    pace: words >= 5 ? band(wpm, paceLo, paceHi, 60) : 50,
     pauses: Math.min(band(perMin ? pauses / perMin : 0, 2, 12, 6), longPauses <= 1 ? 100 : Math.max(0, 100 - (longPauses - 1) * 25)),
     intonation: pitches.length >= 8 ? band(pitchVar, 1.5, 6, 2.5) : 50,
     volume: Math.min(band(loudDb, -38, -8, 14), band(loudVar, 0, 7, 8)),
@@ -110,7 +124,7 @@ export function analyzeVoice(pcm: Float32Array, transcript: string): VoiceReport
   return {
     seconds: Math.round(seconds * 10) / 10, active: Math.round(active * 10) / 10, speaking: Math.round(speaking * 10) / 10, words, wpm,
     pauses, longPauses, longest: Math.round(longest * 10) / 10, pitchHz: Math.round(med), pitchVar, loudDb, loudVar,
-    fillers, fillerList: [...new Set(fillerHits)], score, parts,
+    fillers, fillerList: [...new Set(fillerHits)], score, parts, lang, paceLo, paceHi,
   };
 }
 
